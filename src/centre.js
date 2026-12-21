@@ -107,12 +107,12 @@ async function lastEleven(club, m) {
   return ids.length ? { ids, formation: null } : null;
 }
 
-async function centre(id) {
+async function centre(id, { lite = false } = {}) {
   const m = await D.oneMatch(id);
   if (!m) return null;
-  const [all, clubList, simulated, scorers] = await Promise.all([people(m), D.clubs(), D.simulated(), meetScorers(m)]);
+  const [all, clubList, simulated, scorers] = await Promise.all([people(m), D.clubs(), D.simulated(), lite ? [] : meetScorers(m)]);
   const clubs = Object.fromEntries(clubList.map((c) => [c.id, c])), detail = m.detail || {}, raw = m.events || [];
-  const news = await media([clubs[m.home].name, clubs[m.away].name]);
+  const news = lite ? [] : await media([clubs[m.home].name, clubs[m.away].name]);
   delete m.detail; delete m.events;
   const played = all.filter((p) => p.minutes > 0);
   let events = [], lineups = {}, stats = [], momentum = null, shots = [], extra = {};
@@ -140,6 +140,8 @@ async function centre(id) {
     const sh = Object.fromEntries((detail.stats || []).map((s) => [s.side, s.items]));
     if (sh.home && sh.away) stats = STAT.filter(([k]) => sh.home[k] != null || sh.away[k] != null).map(([k, n, u]) => [n, num(sh.home[k]) || 0, num(sh.away[k]) || 0, u].filter((v) => v !== undefined));
   }
+  // Simulated players get shirt numbers too
+  if (simulated) for (const c of [m.home, m.away]) { const no = require('./bio').numbers(all.filter((p) => p.club === c)); for (const [pid, n] of Object.entries(no)) extra[pid] = { ...extra[pid], num: extra[pid]?.num ?? n }; }
   const nameOf = (pid) => (all.find((p) => p.id === pid) || {}).name;
   const told = commentary(m, clubs, events, shots, nameOf);
   const inLineup = new Set(Object.values(lineups).flatMap((l) => [...l.rows.flat(), ...l.subs]));
@@ -179,4 +181,4 @@ async function vote(id, player, voter) {
   await query('INSERT INTO score.votes (fixture_id, voter, player_id) VALUES ($1,$2,$3) ON CONFLICT (fixture_id, voter) DO UPDATE SET player_id=EXCLUDED.player_id, at=NOW()', [id, voter, player]);
   return { status: 200 };
 }
-module.exports = { centre, poll, vote };
+module.exports = { centre, poll, vote, media };

@@ -158,3 +158,25 @@ select { width: 100%; min-height: 44px; border-radius: 10px; border: 1px solid v
 .strip button > span:last-child { font-size: .75rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-bottom: 3px solid; padding-bottom: 2px; } .vb { height: 34px; width: 22px; background: var(--line); border-radius: 4px; display: flex; align-items: flex-end; overflow: hidden; } .vb i { width: 100%; }
 
 .lnote { background: var(--tint); border-left: 4px solid var(--amber); padding: 8px 12px; border-radius: 6px; font-size: .9rem; margin: 0 0 12px; } .lnote.ok { border-color: var(--win); background: color-mix(in srgb, var(--win) 12%, transparent); }
+
+/* ---------- Player profile ---------- */
+.phero { background: var(--board); color: #fff; border-radius: 14px; padding: 16px; display: flex; align-items: center; gap: 14px; margin-bottom: 4px; border-top: 5px solid var(--kit); }
+.phero h1 { font-size: 1.7rem; } .phero a { color: #fff; font-weight: 600; } .phero .pt { flex: 1; min-width: 0; } .phero .pt > span { color: #c4d6d3; font-size: .9rem; }
+.pshirt { position: relative; width: 58px; flex: 0 0 auto; } .pshirt .shirt { width: 58px; height: 58px; } .pshirt span { position: absolute; inset: 14px 0 0; text-align: center; font: 700 1.25rem/1 var(--cond); color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; }
+.pr { display: grid; justify-items: center; gap: 4px; font-size: .7rem; text-align: center; color: #c4d6d3; line-height: 1.1; }
+.rt.big { font-size: 1.5rem; padding: 6px 8px 7px; } .rt.none { background: var(--line); color: var(--soft); }
+.info { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 1px; background: var(--line); } .info > div { background: var(--card); padding: 11px 14px; display: grid; gap: 2px; } .info b { font-weight: 600; } .info .wide2 { grid-column: 1 / -1; }
+.mv > div:first-child { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; } .mv b { font: 700 2rem/1 var(--cond); } .up { color: var(--win); font-weight: 600; } .dn { color: var(--loss); font-weight: 600; } .mv p { margin: 6px 0 0; }
+@media (prefers-color-scheme: dark) { .up { color: #6fd08c; } .dn { color: #ff8f85; } }
+.spark { width: 100%; height: 50px; margin-top: 8px; } .spark polyline { fill: none; stroke: var(--hc); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.rbars { width: 100%; height: 130px; display: block; } .rbars .avg { stroke: var(--ink); stroke-dasharray: 4 3; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.rbars .r3 { fill: #0b6b5f; } .rbars .r2 { fill: #2f7d32; } .rbars .r1 { fill: #b88a1b; } .rbars .r0 { fill: #b03a2e; }
+.radar { width: 100%; max-width: 420px; display: block; margin: 0 auto 8px; } .radar .grid { fill: none; stroke: var(--line); } .radar .pa { fill: color-mix(in srgb, var(--hc) 30%, transparent); stroke: var(--hc); stroke-width: 2; } .radar .pb { fill: color-mix(in srgb, var(--ac) 28%, transparent); stroke: var(--ac); stroke-width: 2; }
+.radar text { font: 600 8.5px system-ui; fill: var(--soft); } .radar .va { fill: var(--hc); font-weight: 800; } .radar .vb { fill: var(--ac); font-weight: 800; }
+.dotp { fill: var(--amber); stroke: #fff; stroke-width: .8; } .dn2 { font: 700 5.5px system-ui; fill: #2b1c00; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
+.cmpt { margin-top: 12px; } .cmpt .pl .v { width: 60px; } .cmpt .pl .v:last-child { text-align: right; } .cmpt .n.c { text-align: center; } .v.win { color: var(--win); }
+.pm { display: grid; grid-template-columns: 54px 26px minmax(0, 1fr) auto 48px 36px; gap: 8px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); color: inherit; text-decoration: none; } .pm:first-child { border: 0; } .pm:hover { background: color-mix(in srgb, var(--link) 6%, transparent); }
+.pm .dt { line-height: 1.25; } .pm .ga { display: flex; gap: 2px; align-items: center; font-size: .8rem; } .as { font: 700 .75rem/1 system-ui; background: var(--hc); color: #fff; border-radius: 3px; padding: 2px 3px; }
+.sc2 { font: 700 1.1rem/1 var(--cond); text-align: center; border-radius: 5px; padding: 4px 0; } .sc2.w { background: var(--win); color: #fff; } .sc2.d { background: var(--draw); color: #fff; } .sc2.l { background: var(--loss); color: #fff; }
+@media (max-width: 420px) { .pm { grid-template-columns: 46px 22px minmax(0, 1fr) 44px 34px; } .pm .ga { grid-column: 3; grid-row: 2; } }
+.seasonhead { display: flex; align-items: center; gap: 14px; }

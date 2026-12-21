@@ -6,6 +6,7 @@ const { migrate, query } = require('./db');
 const crypto = require('crypto');
 const D = require('./data');
 const C = require('./centre');
+const PL = require('./player');
 const push = require('./push');
 const watcher = require('./watcher');
 
@@ -43,10 +44,11 @@ const json = (res, data) => (data ? res.set('Cache-Control', 'no-cache').json(da
 app.get('/healthz', wrap(async (req, res) => { await query('SELECT 1'); res.json({ ok: true }); }));
 app.get('/api/home', wrap(async (req, res) => json(res, await shared('home', 3000, D.home))));
 app.get('/api/stats', wrap(async (req, res) => json(res, await shared('stats', 15000, D.stats))));
+app.get('/api/players', wrap(async (req, res) => json(res, await shared('players', 60000, PL.everyone))));
 app.get('/api/fantasy', wrap(async (req, res) => json(res, await shared('fantasy', 30000, D.fantasy))));
 app.get('/api/match/:id', wrap(async (req, res) => json(res, await shared(`m${id(req.params.id)}`, 3000, () => C.centre(id(req.params.id))))));
 app.get('/api/squad/:id', wrap(async (req, res) => json(res, await shared(`s${id(req.params.id)}`, 30000, () => D.squad(id(req.params.id))))));
-app.get('/api/player/:id', wrap(async (req, res) => json(res, await shared(`p${id(req.params.id)}`, 15000, () => D.player(id(req.params.id))))));
+app.get('/api/player/:id', wrap(async (req, res) => json(res, await shared(`p${id(req.params.id)}`, 15000, () => PL.profile(id(req.params.id))))));
 
 /* Player of the match: a random id in a cookie allows one vote per browser */
 const voterOf = (req) => ((req.headers.cookie || '').match(/(?:^|; )ms_voter=([0-9a-f-]{36})(?:;|$)/) || [])[1] || null;
@@ -93,6 +95,11 @@ app.get('/match/:id', wrap(async (req, res) => {
   html(res, { path: `/match/${m.id}`,
     title: scored ? `${n(m.home)} ${m.hs}–${m.as} ${n(m.away)}` : `${n(m.home)} v ${n(m.away)}`,
     desc: (h.simulated ? 'Simulated match, not a real result. ' : '') + (scored ? `${m.finished ? 'Full time' : 'Live'} on Maravvi Score.` : `${when}${m.venue ? ` · ${m.venue}` : ''}. Follow it live on Maravvi Score.`) });
+}));
+app.get('/player/:id', wrap(async (req, res) => {
+  const p = (await shared('players', 60000, PL.everyone)).find((x) => x.id === id(req.params.id));
+  const c = p && (await shared('home', 3000, D.home)).clubs.find((x) => x.id === p.club);
+  html(res, p && { path: `/player/${p.id}`, title: `${p.name}${c ? ` — ${c.name}` : ''}`, desc: 'Ratings, matches, career and Fantasy figures on Maravvi Score.' }, p ? 200 : 404);
 }));
 app.get('/club/:id', wrap(async (req, res) => {
   const c = (await shared('home', 3000, D.home)).clubs.find((x) => x.id === id(req.params.id));

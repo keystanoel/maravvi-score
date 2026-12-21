@@ -114,12 +114,10 @@ async function clubPage([id]) {
     ${done.length ? `<div class="head"><h2>Results</h2></div>${list(done.slice(0, 10), { date: true })}` : ''}
     <div class="head"><h2>Squad</h2></div>${squad.length ? `<div class="card">${squad.map((p) => `<a class="pl" href="/player/${p.id}"><span class="pos">${p.pos}</span><span class="n">${esc(p.name)}</span><span class="soft sm">${p.apps} match${p.apps === 1 ? '' : 'es'}, ${p.goals} goal${p.goals === 1 ? '' : 's'}</span></a>`).join('')}</div>` : note('Squad not available', 'Players appear once the feed sends this club’s squad.')}`;
 }
-async function playerPage([id]) {
-  const p = await api(`/player/${Number(id)}`), c = club(p.club);
-  const log = p.log.map((l) => ({ ...l, m: S.matches.find((m) => m.id === l.match) })).filter((l) => l.m);
-  return `<div class="title">${shirt(c)}<div><h1>${esc(p.name)}</h1><a href="/club/${c.id}">${esc(c.name)}</a> <span class="soft">· ${POS[p.pos] || ''}</span></div></div>
-    <div class="card nums">${[['apps', 'Matches'], ['minutes', 'Minutes'], ['goals', 'Goals'], ['assists', 'Assists'], ...(p.pos === 'GK' ? [['saves', 'Saves']] : []), ['yellow', 'Yellow'], ['red', 'Red']].map(([k, n]) => `<div><b>${p[k]}</b>${n}</div>`).join('')}</div>
-    ${log.length ? `<div class="head"><h2>Match by match</h2></div><div class="card">${log.map((l) => `<a class="pl" href="/match/${l.match}"><span class="n">${esc(club(l.m.home).name)} ${l.m.hs ?? ''}–${l.m.as ?? ''} ${esc(club(l.m.away).name)}<br><span class="soft sm">${fmt(l.m.kickoff, { day: 'numeric', month: 'short' })} · ${l.minutes} min</span></span><span class="v">${[l.goals ? `${l.goals} goal${l.goals > 1 ? 's' : ''}` : '', l.assists ? `${l.assists} assist${l.assists > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ')}</span></a>`).join('')}</div>` : ''}`;
+let profile;
+async function playerPage(args, q) {
+  profile ||= (await import(`./player.js${new URL(import.meta.url).search}`)).default({ S, esc, shirt, club, api, fmt, note, render, color, fantasy: FANTASY });
+  return profile.page(args, q);
 }
 
 async function fantasyPage() {
@@ -183,6 +181,7 @@ async function render({ moved = false } = {}) {
   document.title = `${h1 && url.pathname !== '/' ? h1.textContent : r ? r[2] : 'Not found'} — Maravvi Score`;
   const sel = $('.days [aria-current]');
   if (sel) { const box = sel.parentElement; box.scrollLeft = moved || strip == null ? sel.offsetLeft - box.offsetLeft - box.clientWidth / 2 + sel.offsetWidth / 2 : strip; }
+  if (url.pathname.startsWith('/player/')) profile?.after();
   match?.after(); if (!url.pathname.startsWith('/match/')) match?.close(); else match?.refresh();
   if (moved) { scrollTo(0, 0); app.focus({ preventScroll: true }); }
 }
