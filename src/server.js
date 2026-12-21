@@ -1,0 +1,105 @@
+const path = require('path');
+const fs = require('fs');
+const express = require('express');
+const compression = require('compression');
+const { migrate, query } = require('./db');
+const D = require('./data');
+const push = require('./push');
+const watcher = require('./watcher');
+
+const APP_URL = (process.env.APP_URL || 'https://score.maravvi.com').replace(/\/$/, '');
+const FANTASY_URL = (process.env.FANTASY_URL || 'https://fantasy.maravvi.com').replace(/\/$/, '');
+const VERSION = (process.env.RAILWAY_GIT_COMMIT_SHA || String(Date.now())).slice(0, 12);
+const PUB = path.join(__dirname, '..', 'public');
+const page = fs.readFileSync(path.join(PUB, 'index.html'), 'utf8').replaceAll('{{V}}', VERSION).replaceAll('{{FANTASY}}', FANTASY_URL);
+const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const DEFAULT = { title: 'Maravvi Score — live Malawi football scores', desc: 'Live scores, fixtures, the league table and goal alerts for the FDH Bank Premiership.' };
+
+const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+app.use((req, res, next) => { res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin' }); next(); });
+app.get('/api/live', watcher.stream); // before compression, which would hold events back
+app.use(compression());
+app.use(express.json({ limit: '10kb' }));
+
+const wrap = (fn) => (req, res, next) => fn(req, res, next).catch(next);
+const id = (v) => { const n = Number(v); return Number.isInteger(n) && n > 0 && n < 2 ** 31 ? n : 0; };
+// Many phones asking at once share one database read
+const cache = new Map();
+function shared(key, ms, fn) {
+  const hit = cache.get(key);
+  if (hit && hit.until > Date.now()) return hit.p;
+  const p = fn();
+  if (cache.size > 2000) cache.clear();
+  cache.set(key, { p, until: Date.now() + ms });
+  p.catch(() => cache.delete(key));
+  return p;
+}
+const json = (res, data) => (data ? res.set('Cache-Control', 'no-cache').json(data) : res.status(404).json({ error: 'Not found.' }));
+
+app.get('/healthz', wrap(async (req, res) => { await query('SELECT 1'); res.json({ ok: true }); }));
+app.get('/api/home', wrap(async (req, res) => json(res, await shared('home', 3000, D.home))));
+app.get('/api/stats', wrap(async (req, res) => json(res, await shared('stats', 15000, D.stats))));
+app.get('/api/fantasy', wrap(async (req, res) => json(res, await shared('fantasy', 30000, D.fantasy))));
+app.get('/api/match/:id', wrap(async (req, res) => json(res, await shared(`m${id(req.params.id)}`, 3000, () => D.match(id(req.params.id))))));
+app.get('/api/squad/:id', wrap(async (req, res) => json(res, await shared(`s${id(req.params.id)}`, 30000, () => D.squad(id(req.params.id))))));
+app.get('/api/player/:id', wrap(async (req, res) => json(res, await shared(`p${id(req.params.id)}`, 15000, () => D.player(id(req.params.id))))));
+
+/* Alerts */
+const hits = new Map();
+setInterval(() => hits.clear(), 60000).unref();
+const limit = (req, res, next) => {
+  const n = (hits.get(req.ip) || 0) + 1; hits.set(req.ip, n);
+  return n > 60 ? res.status(429).json({ error: 'Too many changes. Try again in a minute.' }) : next();
+};
+app.get('/api/alerts/key', (req, res) => res.json({ key: push.key() }));
+app.post('/api/alerts', limit, wrap(async (req, res) => {
+  const b = req.body || {};
+  if (!push.validSub(b.sub)) return res.status(400).json({ error: 'This browser’s alert address was not recognised.' });
+  const { created, sub } = await push.save(b);
+  if (created) push.send(sub, { title: 'Alerts are on', body: 'You will hear from us when your clubs play.', url: '/alerts', tag: 'welcome' });
+  res.json({ ok: true });
+}));
+app.post('/api/alerts/off', limit, wrap(async (req, res) => { await push.remove((req.body || {}).endpoint); res.json({ ok: true }); }));
+app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
+
+/* Pages: every address gets the app, with its own title for WhatsApp and Facebook previews */
+function html(res, meta = DEFAULT, status = 200) {
+  res.status(status).set('Cache-Control', 'no-cache').type('html').send(page
+    .replaceAll('{{TITLE}}', () => esc(meta.title)).replaceAll('{{DESC}}', () => esc(meta.desc))
+    .replaceAll('{{URL}}', () => esc(APP_URL + (meta.path || '/'))).replaceAll('{{IMG}}', `${APP_URL}/img/og.png`));
+}
+app.get('/match/:id', wrap(async (req, res) => {
+  const h = await shared('home', 3000, D.home);
+  const m = h.matches.find((x) => x.id === id(req.params.id));
+  if (!m) return html(res, DEFAULT, 404);
+  const n = (c) => (h.clubs.find((x) => x.id === c) || {}).name;
+  const when = new Date(m.kickoff).toLocaleString('en-GB', { timeZone: 'Africa/Blantyre', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const scored = m.started && m.hs !== null;
+  html(res, { path: `/match/${m.id}`,
+    title: scored ? `${n(m.home)} ${m.hs}–${m.as} ${n(m.away)}` : `${n(m.home)} v ${n(m.away)}`,
+    desc: scored ? `${m.finished ? 'Full time' : 'Live'} on Maravvi Score.` : `${when}${m.venue ? ` · ${m.venue}` : ''}. Follow it live on Maravvi Score.` });
+}));
+app.get('/club/:id', wrap(async (req, res) => {
+  const c = (await shared('home', 3000, D.home)).clubs.find((x) => x.id === id(req.params.id));
+  html(res, c && { path: `/club/${c.id}`, title: `${c.name} — scores, fixtures and squad`, desc: `Follow ${c.name} live on Maravvi Score.` }, c ? 200 : 404);
+}));
+app.get('/index.html', (req, res) => res.redirect('/'));
+app.use(express.static(PUB, { index: false, setHeaders: (res, f) => {
+  res.set('Cache-Control', /sw\.js$|manifest\.json$/.test(f) ? 'no-cache' : /\.(js|css|woff2)$/.test(f) ? 'public, max-age=31536000, immutable' : 'public, max-age=86400');
+} }));
+app.get('*', (req, res) => html(res));
+
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  const s = err.status || 500;
+  if (s >= 500) console.error(err);
+  res.status(s).json({ error: s >= 500 ? 'Something went wrong. Please try again.' : 'That request was not understood.' });
+});
+
+const PORT = process.env.PORT || 3000;
+migrate().then(push.init).then(() => app.listen(PORT, () => {
+  console.log(`Maravvi Score running on port ${PORT}`);
+  watcher.start();
+})).catch((e) => { console.error('Could not start:', e.message); process.exit(1); });

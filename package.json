@@ -1,0 +1,21 @@
+{
+  "name": "maravvi-score",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Maravvi Score — live scores, table, stats and goal alerts for Malawi football",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test",
+    "demo": "node scripts/demo.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "compression": "^1.8.2",
+    "express": "^4.22.3",
+    "pg": "^8.23.1",
+    "web-push": "^4.0.0"
+  }
+}

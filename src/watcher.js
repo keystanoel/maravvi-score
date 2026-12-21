@@ -1,0 +1,60 @@
+// Checks the shared database every few seconds, streams changes to open pages and sends alerts.
+const { pool, query } = require('./db');
+const D = require('./data');
+const { diff } = require('./alerts');
+const push = require('./push');
+
+const EVERY = Number(process.env.WATCH_SECONDS || 10) * 1000;
+const clients = new Set();
+let lastSeen = null; // fingerprint per match, for the live stream
+
+function stream(req, res) {
+  if (clients.size >= 5000) return res.status(503).end(); // pages fall back to checking every minute
+  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' });
+  res.flushHeaders();
+  res.write('retry: 5000\n\n');
+  clients.add(res);
+  req.on('close', () => clients.delete(res));
+}
+const emit = (event, data) => { const s = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`; clients.forEach((c) => c.write(s)); };
+
+async function check() {
+  const list = await D.recent();
+  const seen = new Map(list.map((m) => [m.id, JSON.stringify([m.hs, m.as, m.status, m.started, m.finished, m.elapsed, m.kickoff, (m.events || []).length])]));
+  if (lastSeen) {
+    const changed = list.filter((m) => lastSeen.get(m.id) !== seen.get(m.id)).map(({ events, ...m }) => m);
+    if (changed.length) emit('matches', changed);
+  }
+  lastSeen = seen;
+  await alerts(list);
+}
+
+async function alerts(list) {
+  // Only one running copy sends alerts, even while a new deployment overlaps the old one
+  const c = await pool.connect();
+  const out = [];
+  try {
+    await c.query('BEGIN');
+    if (!(await c.query('SELECT pg_try_advisory_xact_lock(7302027) AS ok')).rows[0].ok) { await c.query('ROLLBACK'); return; }
+    const clubs = Object.fromEntries((await D.clubs()).map((x) => [x.id, x]));
+    const prev = Object.fromEntries((await c.query('SELECT fixture_id, state FROM score.match_state WHERE fixture_id = ANY($1)', [list.map((m) => m.id)])).rows.map((r) => [r.fixture_id, r.state]));
+    for (const m of list) {
+      const r = diff(prev[m.id], m, clubs[m.home], clubs[m.away]);
+      r.alerts.forEach((a) => out.push([a, m]));
+      await c.query('INSERT INTO score.match_state VALUES ($1,$2) ON CONFLICT (fixture_id) DO UPDATE SET state=EXCLUDED.state WHERE score.match_state.state <> EXCLUDED.state', [m.id, JSON.stringify(r.state)]);
+    }
+    await c.query('COMMIT');
+  } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
+  for (const [a, m] of out) await push.broadcast(a, m);
+}
+
+function start() {
+  const loop = async () => {
+    try { await check(); } catch (e) { console.error('[watch]', e.message); }
+    setTimeout(loop, EVERY);
+  };
+  loop();
+  setInterval(() => clients.forEach((c) => c.write(': hi\n\n')), 25000);
+  setInterval(() => query("DELETE FROM score.match_state s WHERE NOT EXISTS (SELECT 1 FROM public.fixtures f WHERE f.id = s.fixture_id AND f.kickoff > NOW() - INTERVAL '7 days')").catch(() => {}), 24 * 3600e3);
+}
+module.exports = { start, stream, check };

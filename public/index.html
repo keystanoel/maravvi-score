@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{{TITLE}}</title>
+  <meta name="description" content="{{DESC}}">
+  <meta name="theme-color" content="#0e4d4a">
+  <meta name="apple-mobile-web-app-title" content="Maravvi Score">
+  <meta property="og:site_name" content="Maravvi Score">
+  <meta property="og:title" content="{{TITLE}}">
+  <meta property="og:description" content="{{DESC}}">
+  <meta property="og:url" content="{{URL}}">
+  <meta property="og:image" content="{{IMG}}">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/img/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/img/icon-180.png">
+  <link rel="preload" href="/fonts/barlow-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css?v={{V}}">
+</head>
+<body data-fantasy="{{FANTASY}}">
+  <a class="skip" href="#app">Skip to content</a>
+  <header class="top"><div class="wrap">
+    <a class="brand" href="/"><img src="/img/icon-192.png" alt="" width="34" height="34"><span>Maravvi <b>Score</b></span></a>
+    <nav class="nav" id="nav" aria-label="Main"></nav>
+    <a class="bell" href="/alerts" aria-label="Goal alerts"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 8H4c0-1 2-2 2-8Z"/><path d="M10 20.5h4"/></svg><span>Alerts</span></a>
+  </div></header>
+  <main id="app" class="wrap" tabindex="-1"><p class="note">Loading scores…</p></main>
+  <footer class="foot"><div class="wrap">
+    <p>Times are Malawi time. <a href="{{FANTASY}}">Play Maravvi Fantasy</a></p>
+    <a class="maker" href="https://maravvitech.maravvi.com" target="_blank" rel="noopener"><span>A product of</span><img src="/img/wordmark-white.png" alt="Maravvi Technologies" height="28"></a>
+  </div></footer>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="/app.js?v={{V}}" type="module"></script>
+</body>
+</html>
