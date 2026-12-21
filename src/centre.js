@@ -11,6 +11,7 @@ async function people(m) {
   // to_jsonb: works whether or not Fantasy has added these columns yet
   return (await query(`SELECT p.id, p.name, p.position AS pos, p.club_id AS club, p.price::float AS price, p.status, p.ext_id AS ext,
       to_jsonb(p)->>'reason' AS reason, (to_jsonb(p)->>'chance')::int AS chance,
+      (to_jsonb(p)->>'bench_gw')::int AS bench_gw,
       s.minutes, s.goals, s.assists, s.goals_conceded AS conceded, s.saves, s.pens_saved, s.pens_missed, s.yellow, s.red, s.own_goals
     FROM public.players p LEFT JOIN public.player_stats s ON s.player_id = p.id AND s.fixture_id = $1
     WHERE (p.club_id IN ($2,$3) AND ${D.SHOWN_PLAYER}) OR s.id IS NOT NULL ORDER BY p.id`, [m.id, m.home, m.away])).rows;
@@ -82,6 +83,30 @@ const meetScorers = async (m) => (await query(`SELECT p.id, p.name, s_club.club_
     CROSS JOIN LATERAL (SELECT p.club_id) s_club
     WHERE f.finished AND ${D.SHOWN} AND f.home_club_id IN ($1,$2) AND f.away_club_id IN ($1,$2) GROUP BY p.id, p.name, s_club.club_id ORDER BY goals DESC, p.name`, [m.home, m.away])).rows;
 
+/** Line-ups Fantasy confirmed for a simulated match (players by our own ids). */
+function confirmed(detail) {
+  const ls = (detail.lineups || []).filter((l) => l.xi && l.xi.length && l.xi[0].id);
+  if (ls.length < 2) return null;
+  const out = {};
+  for (const l of ls) {
+    const rows = {}; l.xi.forEach((p) => { (rows[p.grid.split(':')[0]] ||= []).push(p.id); });
+    out[l.side] = { rows: Object.keys(rows).sort((a, b) => a - b).map((k) => rows[k]), formation: l.formation, subs: l.subs.map((p) => p.id), coach: l.coach };
+  }
+  return out;
+}
+/** The club's eleven in its last match before this one. */
+async function lastEleven(club, m) {
+  const f = (await query(`SELECT f.id, f.home_club_id = $1 AS home, to_jsonb(f)->'detail' AS detail FROM public.fixtures f
+    WHERE (f.home_club_id = $1 OR f.away_club_id = $1) AND f.kickoff < $2 AND f.id <> $3 AND ${D.SHOWN} AND (f.finished OR to_jsonb(f)->'detail' ? 'lineups')
+    ORDER BY f.kickoff DESC LIMIT 1`, [club, m.kickoff, m.id])).rows[0];
+  if (!f) return null;
+  const c = f.detail && confirmed(f.detail), l = c && c[f.home ? 'home' : 'away'];
+  if (l) return { ids: l.rows.flat(), formation: l.formation };
+  const ids = (await query(`SELECT s.player_id FROM public.player_stats s JOIN public.players p ON p.id = s.player_id
+    WHERE s.fixture_id = $1 AND p.club_id = $2 AND s.minutes > 0 ORDER BY s.minutes DESC, p.price DESC LIMIT 11`, [f.id, club])).rows.map((r) => r.player_id);
+  return ids.length ? { ids, formation: null } : null;
+}
+
 async function centre(id) {
   const m = await D.oneMatch(id);
   if (!m) return null;
@@ -91,12 +116,15 @@ async function centre(id) {
   delete m.detail; delete m.events;
   const played = all.filter((p) => p.minutes > 0);
   let events = [], lineups = {}, stats = [], momentum = null, shots = [], extra = {};
+  const named = simulated ? confirmed(detail) : null;
+  if (named) for (const s of ['home', 'away']) named[s].coach ||= sim.coach(m[s]);
   if (simulated && !m.started) {
-    for (const s of ['home', 'away']) lineups[s] = sim.probable(all.filter((p) => p.club === m[s]), m[s]);
+    if (named) lineups = named;
+    else for (const s of ['home', 'away']) lineups[s] = sim.expected(all.filter((p) => p.club === m[s]), m[s], m.gw, await lastEleven(m[s], m));
   } else if (simulated && !raw.length) {
-    const g = sim.play(m, played);
+    const g = sim.play(m, played, named || {});
     ({ events, stats, momentum, shots } = g);
-    for (const s of ['home', 'away']) { const { rows, formation, subs, coach, ps } = g.sides[s]; lineups[s] = { rows, formation, subs, coach }; ps.forEach((p) => { extra[p.id] = { stats: p.stats, heat: p.heat, on: p.on, off: p.off }; }); }
+    for (const s of ['home', 'away']) { const { rows, formation, subs, coach, ps } = g.sides[s]; lineups[s] = { rows, formation, subs: named ? named[s].subs : subs, coach }; ps.forEach((p) => { extra[p.id] = { stats: p.stats, heat: p.heat, on: p.on, off: p.off }; }); }
   } else {
     const ls = detail.lineups || [], byExt = Object.fromEntries(all.filter((p) => p.ext).map((p) => [p.ext, p]));
     events = realEvents(m, raw, all, ls);

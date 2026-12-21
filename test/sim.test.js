@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { play, probable } = require('../src/sim');
+const { play, expected } = require('../src/sim');
 const { rate } = require('../src/ratings');
 const { buildTable } = require('../src/table');
 
@@ -21,10 +21,13 @@ test('a simulated story always agrees with the saved result', () => {
     assert.deepEqual(play(m, ps), g);
   }
 });
-test('unavailable players are not in the probable eleven', () => {
-  const sq = team(1, {}).map((p) => ({ ...p, price: 5, status: 'a' })); sq[1].status = 'i';
-  const l = probable([...sq, { id: 199, pos: 'DEF', price: 4, status: 'a' }], 1);
-  assert.ok(!l.rows.flat().includes(101) && !l.subs.includes(101) && l.rows.flat().includes(199));
+test('expected eleven: keeps last eleven, drops the unavailable, uses the club formation', () => {
+  const sq = team(1, {}).map((p) => ({ ...p, price: 5, status: 'a' })); sq[1].status = 'i'; sq[5].bench_gw = 3;
+  const extra = { id: 199, pos: 'DEF', price: 4, status: 'a' }, prev = { ids: sq.slice(0, 11).map((p) => p.id), formation: '4-4-2' };
+  const l = expected([...sq, extra], 1, 3, prev), xi = l.rows.flat();
+  assert.equal(xi.length, 11); assert.equal(l.formation, '4-4-2'); assert.ok(l.expected);
+  assert.ok(!xi.includes(101) && !l.subs.includes(101) && !xi.includes(105) && l.subs.includes(105) && xi.includes(199));
+  assert.ok(prev.ids.filter((x) => x !== 101 && x !== 105).every((x) => xi.includes(x)));
 });
 test('rating parts add up', () => {
   const r = rate({ minutes: 90, pos: 'FWD', goals: 2, assists: 1, saves: 0, yellow: 1 }, { scored: 2, conceded: 1 });

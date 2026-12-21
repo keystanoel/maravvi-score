@@ -22,7 +22,7 @@ let changedHook = () => {};
 async function check() {
   // Every match, not only today's: a simulated gameweek finishes before its dates
   const list = await D.matches();
-  const seen = new Map(list.map((m) => [m.id, JSON.stringify([m.hs, m.as, m.status, m.started, m.finished, m.elapsed, m.kickoff, m.synced_at])]));
+  const seen = new Map(list.map((m) => [m.id, JSON.stringify([m.hs, m.as, m.status, m.started, m.finished, m.elapsed, m.kickoff, m.synced_at, m.lineups])]));
   if (lastSeen) {
     const changed = list.filter((m) => lastSeen.get(m.id) !== seen.get(m.id)).map((m) => m.id);
     if (changed.length || lastSeen.size !== seen.size) { changedHook(); emit('matches', changed.slice(0, 50)); }

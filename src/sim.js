@@ -12,15 +12,29 @@ function shape(xi) {
   return { rows, formation: rows.slice(xi.some((p) => p.pos === 'GK') ? 1 : 0).map((r) => r.length).join('-') };
 }
 
-/** Before kick-off: the likeliest eleven from who is available. */
-function probable(squad, club) {
-  const fit = squad.filter((p) => p.status === 'a' || (p.status === 'd' && (p.chance ?? 50) >= 50));
-  const pick = (pos, n) => fit.filter((p) => p.pos === pos).sort((a, b) => b.price - a.price || a.id - b.id).slice(0, n);
-  const xi = [...pick('GK', 1), ...pick('DEF', 4), ...pick('MID', 4), ...pick('FWD', 2)];
-  return { ...shape(xi), subs: fit.filter((p) => !xi.includes(p)).sort(byPos).slice(0, 9).map((p) => p.id), coach: coach(club), probable: true };
+// Same formations and first choices as Fantasy's line-ups (src/lineups.js there)
+const FORMS = ['4-4-2', '4-3-3', '3-5-2', '4-5-1', '5-3-2', '3-4-3'];
+const preferred = (club) => FORMS[(club * 7) % FORMS.length];
+
+/**
+ * Expected eleven, until the confirmed one is out: last match's eleven minus anyone injured, suspended, out or rested,
+ * gaps filled by the best available. No random changes: those are the coach's surprise on the day.
+ */
+function expected(squad, club, gw, prev) {
+  const fit = squad.filter((p) => (p.status === 'a' && p.bench_gw !== gw) || (p.status === 'd' && (p.chance ?? 50) >= 50));
+  const n = (pos) => fit.filter((p) => p.pos === pos).length;
+  const can = (f) => { const [d, m, w] = f.split('-').map(Number); return n('GK') >= 1 && n('DEF') >= d && n('MID') >= m && n('FWD') >= w; };
+  const form = [prev && prev.formation, preferred(club), ...FORMS].filter(Boolean).find(can) || '4-4-2';
+  const [d, m, w] = form.split('-').map(Number), need = { GK: 1, DEF: d, MID: m, FWD: w };
+  const kept = new Set(prev ? prev.ids : []);
+  const xi = ORDER.flatMap((pos) => fit.filter((p) => p.pos === pos).sort((a, b) => kept.has(b.id) - kept.has(a.id) || b.price - a.price || a.id - b.id).slice(0, need[pos]));
+  const rows = ORDER.map((k) => xi.filter((p) => p.pos === k).map((p) => p.id)).filter((r) => r.length);
+  const rest = squad.filter((p) => !xi.includes(p) && (fit.includes(p) || (p.status === 'a' && p.bench_gw === gw))).sort((a, b) => b.price - a.price);
+  const gk = rest.find((p) => p.pos === 'GK');
+  return { rows, formation: form, subs: [...(gk ? [gk] : []), ...rest.filter((p) => p !== gk)].slice(0, 9).map((p) => p.id), coach: coach(club), expected: true };
 }
 
-function play(m, players) {
+function play(m, players, fixed = {}) {
   const r = rng(m.id + 31);
   const int = (a, b) => a + Math.floor(r() * (b - a + 1));
   const pick = (list, w) => { const t = list.reduce((s, x) => s + w(x), 0); let k = r() * t; for (const x of list) { k -= w(x); if (k <= 0) return x; } return list.at(-1); };
@@ -29,7 +43,8 @@ function play(m, players) {
   const events = [], sides = {};
   for (const [side, club] of [['home', m.home], ['away', m.away]]) {
     const ps = players.filter((p) => p.club === club && p.minutes > 0).map((p) => ({ ...p })).sort((a, b) => b.minutes - a.minutes || byPos(a, b));
-    const xi = ps.slice(0, 11), subs = ps.slice(11);
+    const named = fixed[side] ? fixed[side].rows.flat() : null;
+    const xi = named ? ps.filter((p) => named.includes(p.id)) : ps.slice(0, 11), subs = ps.filter((p) => !xi.includes(p));
     xi.forEach((p) => { p.on = 0; p.off = p.minutes >= 90 ? 90 : p.minutes; });
     const goingOff = xi.filter((p) => p.off < 90);
     subs.forEach((p) => {
@@ -38,7 +53,8 @@ function play(m, players) {
       const out = i >= 0 ? goingOff.splice(i, 1)[0] : null;
       events.push({ kind: 'sub', side, min: p.on, in: p.id, out: out ? out.id : null });
     });
-    sides[side] = { ps, xi, ...shape(xi), subs: subs.map((p) => p.id), coach: coach(club) };
+    const sh = fixed[side] ? { rows: fixed[side].rows.map((r) => r.filter((id) => xi.some((p) => p.id === id))).filter((r) => r.length), formation: fixed[side].formation } : shape(xi);
+    sides[side] = { ps, xi, ...sh, subs: subs.map((p) => p.id), coach: coach(club) };
   }
   /* Goals: every scorer and assist Fantasy recorded gets a minute when both were on the pitch */
   for (const [side, total] of [['home', m.hs || 0], ['away', m.as || 0]]) {
@@ -112,4 +128,4 @@ function play(m, players) {
   }
   return { sides, events, shots, stats, momentum };
 }
-module.exports = { probable, play };
+module.exports = { expected, play, coach, preferred };

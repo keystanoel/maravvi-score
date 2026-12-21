@@ -10,7 +10,8 @@ const SHOWN_PLAYER = `(p.ext_id IS NOT NULL OR NOT ${FEED})`;
 const simulated = async () => (await query(`SELECT NOT ${FEED} AS s`)).rows[0].s;
 
 const COLS = `f.id, g.number AS gw, f.home_club_id AS home, f.away_club_id AS away, f.kickoff, f.venue,
-  f.home_score AS hs, f.away_score AS "as", f.started, f.finished, f.status, f.elapsed, f.synced_at`;
+  f.home_score AS hs, f.away_score AS "as", f.started, f.finished, f.status, f.elapsed, f.synced_at,
+  COALESCE(to_jsonb(f)->'detail' ? 'lineups', FALSE) AS lineups`;
 const FROM = 'FROM public.fixtures f JOIN public.gameweeks g ON g.id = f.gameweek_id';
 
 const clubs = async () => (await query('SELECT id, name, short_name AS short, color, color2, logo FROM public.clubs ORDER BY name')).rows;
