@@ -15,12 +15,17 @@ Both apps use **one database**. Fantasy fetches results from API-Football and sa
 ## Features
 
 - Matches by day, with live scores that update on the page by themselves
-- Match page: events, who played, earlier meeting, WhatsApp sharing with a score preview
+- Match page with seven tabs: Details (momentum, both halves, player of the match vote, table), Commentary, Line-ups (pitch and list, substitutes, coaches, injuries and suspensions), Statistics, Standings (all, home, away), H2H and Media
+- Player panel: minutes, heatmap, rating breakdown, match figures, compare, and a strip to move between players
 - Table with form, counting matches in progress
 - Goals, assists, clean sheets, saves and cards; club and player pages
 - Alerts for goals, kick-off, full time, red cards and postponements, by club or for every match. No account needed.
 - Installs on the phone's home screen and shows the last scores without a connection
 - Fantasy leaderboard and link
+
+**Match page, simulated or real.** For simulated matches, `src/sim.js` works out minutes, figures, momentum, heatmaps, VAR checks and coach names to fit the saved score, scorers and cards. For real matches only what the feed sends is shown. API-Football has no momentum or heatmaps, so those sections say so.
+**Media** comes from Fantasy's admin → News: articles and highlights that name either club.
+**Player of the match** votes: one per browser, open from kick-off until 30 minutes after full time.
 
 How fast scores arrive depends on Fantasy's feed: every 5 minutes on the free API-Football plan, every minute on a paid one (`FEED_DAILY_LIMIT` in Fantasy).
 On iPhone, alerts need the app added to the Home Screen first.
@@ -48,6 +53,9 @@ FANTASY_DIR=../maravvi-fantansy npm run demo   # made-up results with live goals
 src/server.js    pages, API, link previews
 src/data.js      reads matches, clubs, players and stats
 src/watcher.js   spots changes, updates open pages, sends alerts
+src/centre.js    match page data and voting
+src/sim.js       story for simulated matches, built around the saved result
+src/ratings.js   Maravvi rating
 src/alerts.js    decides what deserves an alert
 src/table.js     league table
 src/push.js      phone notifications

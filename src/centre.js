@@ -1,0 +1,154 @@
+// Everything the match page shows, from one place. Simulated matches are filled in by sim.js; real matches show only
+// what the feed sent, and anything it did not send is left out rather than made up.
+const { query } = require('./db');
+const D = require('./data');
+const sim = require('./sim');
+const { rate } = require('./ratings');
+
+const POLL_MINUTES = 30;
+
+async function people(m) {
+  // to_jsonb: works whether or not Fantasy has added these columns yet
+  return (await query(`SELECT p.id, p.name, p.position AS pos, p.club_id AS club, p.price::float AS price, p.status, p.ext_id AS ext,
+      to_jsonb(p)->>'reason' AS reason, (to_jsonb(p)->>'chance')::int AS chance,
+      s.minutes, s.goals, s.assists, s.goals_conceded AS conceded, s.saves, s.pens_saved, s.pens_missed, s.yellow, s.red, s.own_goals
+    FROM public.players p LEFT JOIN public.player_stats s ON s.player_id = p.id AND s.fixture_id = $1
+    WHERE (p.club_id IN ($2,$3) AND ${D.SHOWN_PLAYER}) OR s.id IS NOT NULL ORDER BY p.id`, [m.id, m.home, m.away])).rows;
+}
+
+/** Feed events in our shape. The feed names players, so match them within this game. */
+function realEvents(m, raw, squad, lineups) {
+  const find = (name, side) => name && squad.find((p) => p.name === name && p.club === (side === 'home' ? m.home : m.away)) || squad.find((p) => name && p.name === name);
+  const on = new Set(lineups.flatMap((l) => l.xi.map((p) => p.name)));
+  const out = [];
+  for (const e of raw) {
+    const type = String(e.type || '').toLowerCase(), d = e.detail || '', p = find(e.player, e.club), base = { side: e.club, min: e.min, extra: e.extra || 0, pid: p ? p.id : null, name: e.player || null };
+    if (type === 'goal') out.push({ ...base, kind: /missed/i.test(d) ? 'penmiss' : /own/i.test(d) ? 'own' : /penalty/i.test(d) ? 'pen' : 'goal', assist: (find(e.assist, e.club) || {}).id || null, assistName: e.assist || null });
+    else if (type === 'card') out.push({ ...base, kind: /red|second/i.test(d) ? 'red' : 'yellow' });
+    else if (type === 'var') out.push({ ...base, kind: 'var', text: d });
+    else if (type === 'subst') {
+      // The feed does not say consistently who came on, but only one of the two was on the pitch
+      const [off, inn] = on.has(e.assist) && !on.has(e.player) ? [e.assist, e.player] : [e.player, e.assist];
+      on.delete(off); on.add(inn);
+      out.push({ ...base, kind: 'sub', pid: null, name: null, out: (find(off, e.club) || {}).id || null, outName: off, in: (find(inn, e.club) || {}).id || null, inName: inn });
+    }
+  }
+  // Own goals may be listed under either club: use the reading that adds up to the score
+  const goals = (flip) => out.filter((e) => ['goal', 'pen', 'own'].includes(e.kind)).filter((e) => (e.kind === 'own' && flip ? e.side !== 'home' : e.side === 'home')).length;
+  if (goals(false) !== m.hs && goals(true) === m.hs) out.filter((e) => e.kind === 'own').forEach((e) => { e.side = e.side === 'home' ? 'away' : 'home'; });
+  return out;
+}
+
+const num = (v) => (v == null ? undefined : Number(String(v).replace('%', '')));
+const STAT = [['Ball Possession', 'Possession', '%'], ['expected_goals', 'Expected goals (xG)'], ['Total Shots', 'Shots'], ['Shots on Goal', 'Shots on target'], ['Corner Kicks', 'Corners'], ['Total passes', 'Passes'], ['Passes %', 'Pass accuracy', '%'], ['Goalkeeper Saves', 'Saves'], ['Fouls', 'Fouls'], ['Offsides', 'Offsides'], ['Yellow Cards', 'Yellow cards'], ['Red Cards', 'Red cards']];
+function realPlayerStats(s) {
+  const o = { shots: num(s.shots?.total), onTarget: num(s.shots?.on), passes: num(s.passes?.total), passAcc: undefined, keyPasses: num(s.passes?.key), tackles: num(s.tackles?.total), interceptions: num(s.tackles?.interceptions), duelsWon: num(s.duels?.won), dribbles: num(s.dribbles?.success), fouls: num(s.fouls?.committed), offsides: num(s.offsides) };
+  const a = num(s.passes?.accuracy); // sometimes a percentage, sometimes a count
+  if (a != null && o.passes) o.passAcc = String(s.passes.accuracy).includes('%') || a > o.passes ? a : Math.round((a / o.passes) * 100);
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v != null && !Number.isNaN(v)));
+}
+
+function commentary(m, clubs, events, shots, name) {
+  const h = clubs[m.home].name, a = clubs[m.away].name, side = (s) => (s === 'home' ? h : a);
+  const list = []; let hs = 0, as = 0;
+  const at = (e) => e.min * 100 + (e.extra || 0);
+  if (m.started) list.push({ k: 0, min: null, kind: 'whistle', text: `Kick-off: ${h} v ${a}.` });
+  for (const e of [...events].sort((x, y) => at(x) - at(y))) {
+    const who = name(e.pid) || e.name, score = () => `${h} ${hs}–${as} ${a}.`;
+    if (['goal', 'pen', 'own'].includes(e.kind)) { if (e.side === 'home') hs++; else as++; e.score = [hs, as]; }
+    const as_ = name(e.assist) || e.assistName, inn = name(e.in) || e.inName, out = name(e.out) || e.outName;
+    const text = { goal: `Goal! ${who || side(e.side)} scores for ${side(e.side)}${as_ ? `, set up by ${as_}` : ''}. `, pen: `Goal! ${who || side(e.side)} scores a penalty for ${side(e.side)}. `, own: `Own goal${who ? ` by ${who}` : ''}. It counts for ${side(e.side)}. `,
+      penmiss: `${who || side(e.side)} misses a penalty.`, yellow: `Yellow card for ${who || side(e.side)}${who ? ` (${side(e.side)})` : ''}.`, red: `Red card! ${who || 'A player'} is sent off. ${side(e.side)} are a player down.`,
+      sub: `Substitution, ${side(e.side)}: ${inn || 'a substitute'} comes on${out ? ` for ${out}` : ''}.`, var: `VAR check, ${side(e.side)}: ${e.text || 'decision reviewed'}.` }[e.kind];
+    list.push({ k: at(e), min: e.min, extra: e.extra, kind: e.kind, side: e.side, text: text + (e.score ? score() : '') });
+  }
+  for (const s of shots || []) list.push({ k: s.min * 100, min: s.min, kind: 'shot', side: s.side, text: s.saved ? `${name(s.pid)} shoots for ${side(s.side)}, and the keeper saves.` : `${name(s.pid)} shoots for ${side(s.side)}, off target.` });
+  const goalsFirst = events.filter((e) => e.score && e.min <= 45).at(-1);
+  const ht = events.filter((e) => e.score && e.min <= 45).sort((x, y) => at(x) - at(y)).at(-1) || goalsFirst;
+  const first = m.started && (m.finished || m.status === 'HT' || m.status === '2H' || (m.elapsed || 0) > 45);
+  const half = ht ? ht.score : [0, 0];
+  if (first) list.push({ k: 4599, min: null, kind: 'whistle', text: `Half-time: ${h} ${half[0]}–${half[1]} ${a}.` });
+  if (m.finished) list.push({ k: 99999, min: null, kind: 'whistle', text: `Full time: ${h} ${m.hs}–${m.as} ${a}.` });
+  return { half: first ? half : null, list: list.sort((x, y) => y.k - x.k).map(({ k, ...x }) => x) };
+}
+
+const media = async (names) => (await query(`SELECT id, title, image_url AS image, video_url AS video, category, created_at AS at FROM public.news
+    WHERE category <> 'fantasy' AND ((title || ' ' || body) ILIKE '%' || $1 || '%' OR (title || ' ' || body) ILIKE '%' || $2 || '%')
+    ORDER BY (title || ' ' || body) ILIKE '%' || $1 || '%' AND (title || ' ' || body) ILIKE '%' || $2 || '%' DESC, created_at DESC LIMIT 12`, names)).rows;
+
+/** Who scored in this season's earlier meetings of the two clubs. */
+const meetScorers = async (m) => (await query(`SELECT p.id, p.name, s_club.club_id AS club, SUM(s.goals)::int AS goals, COUNT(DISTINCT f.id)::int AS matches
+    FROM public.fixtures f JOIN public.player_stats s ON s.fixture_id = f.id AND s.goals > 0 JOIN public.players p ON p.id = s.player_id
+    CROSS JOIN LATERAL (SELECT p.club_id) s_club
+    WHERE f.finished AND ${D.SHOWN} AND f.home_club_id IN ($1,$2) AND f.away_club_id IN ($1,$2) GROUP BY p.id, p.name, s_club.club_id ORDER BY goals DESC, p.name`, [m.home, m.away])).rows;
+
+async function centre(id) {
+  const m = await D.oneMatch(id);
+  if (!m) return null;
+  const [all, clubList, simulated, scorers] = await Promise.all([people(m), D.clubs(), D.simulated(), meetScorers(m)]);
+  const clubs = Object.fromEntries(clubList.map((c) => [c.id, c])), detail = m.detail || {}, raw = m.events || [];
+  const news = await media([clubs[m.home].name, clubs[m.away].name]);
+  delete m.detail; delete m.events;
+  const played = all.filter((p) => p.minutes > 0);
+  let events = [], lineups = {}, stats = [], momentum = null, shots = [], extra = {};
+  if (simulated && !m.started) {
+    for (const s of ['home', 'away']) lineups[s] = sim.probable(all.filter((p) => p.club === m[s]), m[s]);
+  } else if (simulated && !raw.length) {
+    const g = sim.play(m, played);
+    ({ events, stats, momentum, shots } = g);
+    for (const s of ['home', 'away']) { const { rows, formation, subs, coach, ps } = g.sides[s]; lineups[s] = { rows, formation, subs, coach }; ps.forEach((p) => { extra[p.id] = { stats: p.stats, heat: p.heat, on: p.on, off: p.off }; }); }
+  } else {
+    const ls = detail.lineups || [], byExt = Object.fromEntries(all.filter((p) => p.ext).map((p) => [p.ext, p]));
+    events = realEvents(m, raw, all, ls);
+    for (const l of ls) {
+      const known = l.xi.map((p) => ({ ...p, id: (byExt[p.ext] || {}).id })).filter((p) => p.id), rows = {};
+      const letter = { G: 0, D: 1, M: 2, F: 3 };
+      known.forEach((p) => { const k = p.grid ? Number(p.grid.split(':')[0]) : letter[p.pos] ?? 2; (rows[k] ||= []).push(p); });
+      lineups[l.side] = { formation: l.formation, coach: l.coach, subs: l.subs.map((p) => (byExt[p.ext] || {}).id).filter(Boolean),
+        rows: Object.keys(rows).sort((x, y) => x - y).map((k) => rows[k].sort((x, y) => Number((x.grid || '0:0').split(':')[1]) - Number((y.grid || '0:0').split(':')[1])).map((p) => p.id)) };
+      [...l.xi, ...l.subs].forEach((p) => { const q = byExt[p.ext]; if (q) extra[q.id] = { num: p.num }; });
+    }
+    for (const p of detail.players || []) { const q = byExt[p.ext]; if (q) extra[q.id] = { ...extra[q.id], stats: realPlayerStats(p.stats) }; }
+    const sh = Object.fromEntries((detail.stats || []).map((s) => [s.side, s.items]));
+    if (sh.home && sh.away) stats = STAT.filter(([k]) => sh.home[k] != null || sh.away[k] != null).map(([k, n, u]) => [n, num(sh.home[k]) || 0, num(sh.away[k]) || 0, u].filter((v) => v !== undefined));
+  }
+  const nameOf = (pid) => (all.find((p) => p.id === pid) || {}).name;
+  const told = commentary(m, clubs, events, shots, nameOf);
+  const inLineup = new Set(Object.values(lineups).flatMap((l) => [...l.rows.flat(), ...l.subs]));
+  const players = all.filter((p) => p.minutes > 0 || inLineup.has(p.id)).map((p) => {
+    const q = { id: p.id, name: p.name, pos: p.pos, club: p.club, ...extra[p.id] };
+    for (const k of ['minutes', 'goals', 'assists', 'conceded', 'saves', 'pens_saved', 'pens_missed', 'yellow', 'red', 'own_goals']) q[k] = p[k] || 0;
+    const home = p.club === m.home;
+    q.rating = m.started ? rate(q, { scored: (home ? m.hs : m.as) || 0, conceded: (home ? m.as : m.hs) || 0 }) : null;
+    return q;
+  });
+  const out = all.filter((p) => ['i', 's', 'u', 'd'].includes(p.status)).map((p) => ({ id: p.id, name: p.name, pos: p.pos, club: p.club, status: p.status, reason: p.reason, chance: p.chance }));
+  return { match: m, simulated, players, lineups, events: events.sort((a, b) => a.min - b.min || (a.extra || 0) - (b.extra || 0)), half: told.half, commentary: told.list, stats, momentum, absent: m.finished ? [] : out, scorers, media: news };
+}
+
+/* ---------- Player of the match ---------- */
+async function pollTimes(id) {
+  const m = (await query(`SELECT f.started, f.finished, f.finished_at, f.status, NOW() AS now FROM public.fixtures f WHERE f.id = $1 AND ${D.SHOWN}`, [id])).rows[0];
+  if (!m) return null;
+  // Without a finishing time we cannot tell when to close, so stay closed
+  const closes = m.finished ? new Date(m.finished_at ? +new Date(m.finished_at) + POLL_MINUTES * 60000 : 0) : null;
+  const off = ['PST', 'CANC', 'ABD'].includes(m.status);
+  return { state: off ? 'none' : !m.started ? 'soon' : closes && closes <= m.now ? 'closed' : 'open', closes };
+}
+async function poll(id, voter) {
+  const t = await pollTimes(id); if (!t) return null;
+  const total = (await query('SELECT COUNT(*)::int n FROM score.votes WHERE fixture_id=$1', [id])).rows[0].n;
+  const mine = voter ? (await query('SELECT player_id FROM score.votes WHERE fixture_id=$1 AND voter=$2', [id, voter])).rows[0] : null;
+  const res = t.state === 'closed' ? (await query('SELECT v.player_id AS id, p.name, p.club_id AS club, COUNT(*)::int AS votes FROM score.votes v JOIN public.players p ON p.id=v.player_id WHERE v.fixture_id=$1 GROUP BY 1,2,3 ORDER BY votes DESC, p.name', [id])).rows : null;
+  return { ...t, total, mine: mine ? mine.player_id : null, results: res };
+}
+async function vote(id, player, voter) {
+  const t = await pollTimes(id);
+  if (!t) return { status: 404, error: 'Match not found.' };
+  if (t.state !== 'open') return { status: 409, error: t.state === 'soon' ? 'Voting opens at kick-off.' : 'Voting has closed.' };
+  const ok = (await query('SELECT 1 FROM public.player_stats WHERE fixture_id=$1 AND player_id=$2 AND minutes > 0', [id, player])).rowCount;
+  if (!ok) return { status: 400, error: 'Choose a player who played in this match.' };
+  await query('INSERT INTO score.votes (fixture_id, voter, player_id) VALUES ($1,$2,$3) ON CONFLICT (fixture_id, voter) DO UPDATE SET player_id=EXCLUDED.player_id, at=NOW()', [id, voter, player]);
+  return { status: 200 };
+}
+module.exports = { centre, poll, vote };

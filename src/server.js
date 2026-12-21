@@ -3,7 +3,9 @@ const fs = require('fs');
 const express = require('express');
 const compression = require('compression');
 const { migrate, query } = require('./db');
+const crypto = require('crypto');
 const D = require('./data');
+const C = require('./centre');
 const push = require('./push');
 const watcher = require('./watcher');
 
@@ -42,9 +44,13 @@ app.get('/healthz', wrap(async (req, res) => { await query('SELECT 1'); res.json
 app.get('/api/home', wrap(async (req, res) => json(res, await shared('home', 3000, D.home))));
 app.get('/api/stats', wrap(async (req, res) => json(res, await shared('stats', 15000, D.stats))));
 app.get('/api/fantasy', wrap(async (req, res) => json(res, await shared('fantasy', 30000, D.fantasy))));
-app.get('/api/match/:id', wrap(async (req, res) => json(res, await shared(`m${id(req.params.id)}`, 3000, () => D.match(id(req.params.id))))));
+app.get('/api/match/:id', wrap(async (req, res) => json(res, await shared(`m${id(req.params.id)}`, 3000, () => C.centre(id(req.params.id))))));
 app.get('/api/squad/:id', wrap(async (req, res) => json(res, await shared(`s${id(req.params.id)}`, 30000, () => D.squad(id(req.params.id))))));
 app.get('/api/player/:id', wrap(async (req, res) => json(res, await shared(`p${id(req.params.id)}`, 15000, () => D.player(id(req.params.id))))));
+
+/* Player of the match: a random id in a cookie allows one vote per browser */
+const voterOf = (req) => ((req.headers.cookie || '').match(/(?:^|; )ms_voter=([0-9a-f-]{36})(?:;|$)/) || [])[1] || null;
+app.get('/api/poll/:id', wrap(async (req, res) => json(res, await C.poll(id(req.params.id), voterOf(req)))));
 
 /* Alerts */
 const hits = new Map();
@@ -62,6 +68,13 @@ app.post('/api/alerts', limit, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 app.post('/api/alerts/off', limit, wrap(async (req, res) => { await push.remove((req.body || {}).endpoint); res.json({ ok: true }); }));
+app.post('/api/poll/:id', limit, wrap(async (req, res) => {
+  let v = voterOf(req);
+  if (!v) { v = crypto.randomUUID(); res.cookie('ms_voter', v, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 365 * 864e5 }); }
+  const r = await C.vote(id(req.params.id), id((req.body || {}).player), v);
+  if (r.error) return res.status(r.status).json({ error: r.error });
+  return res.json(await C.poll(id(req.params.id), v));
+}));
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
 
 /* Pages: every address gets the app, with its own title for WhatsApp and Facebook previews */

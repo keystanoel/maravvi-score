@@ -1,11 +1,11 @@
 // Goal alerts, plus the last scores when there is no signal.
-const C = 'score-v1';
+const C = 'score-v2';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname === '/api/live') return;
-  const keep = e.request.mode === 'navigate' ? '/' : /^\/(api\/(home|stats)$|app\.js|styles\.css|fonts\/|img\/)/.test(u.pathname) ? e.request : null;
+  const keep = e.request.mode === 'navigate' ? '/' : /^\/(api\/(home|stats)$|app\.js|match\.js|styles\.css|fonts\/|img\/)/.test(u.pathname) ? e.request : null;
   if (!keep) return;
   e.respondWith(fetch(e.request).then((r) => {
     // Any page address loads the same app, so the home page stands in for all of them offline

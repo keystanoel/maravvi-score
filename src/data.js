@@ -24,17 +24,10 @@ async function home() {
   // Only clubs that really play in this schedule (Fantasy may still hold clubs from the simulated one)
   const playing = new Set(m.flatMap((x) => [x.home, x.away]));
   const list = c.filter((x) => playing.has(x.id));
-  return { simulated: sim, clubs: list, matches: m, table: buildTable(list, m), now: new Date().toISOString() };
+  return { simulated: sim, clubs: list, matches: m, table: buildTable(list, m), tableHome: buildTable(list, m, 'home'), tableAway: buildTable(list, m, 'away'), now: new Date().toISOString() };
 }
 
-async function match(id) {
-  const m = (await query(`SELECT ${COLS}, f.events ${FROM} WHERE f.id = $1 AND ${SHOWN}`, [id])).rows[0];
-  if (!m) return null;
-  const players = (await query(`SELECT p.id, p.name, p.position AS pos, p.club_id AS club, s.minutes, s.goals, s.assists, s.yellow, s.red, s.saves, s.own_goals
-    FROM public.player_stats s JOIN public.players p ON p.id = s.player_id WHERE s.fixture_id = $1
-    ORDER BY array_position(ARRAY['GK','DEF','MID','FWD'], p.position), s.minutes DESC, p.name`, [id])).rows;
-  return { match: m, players };
-}
+const oneMatch = async (id) => (await query(`SELECT ${COLS}, f.events, to_jsonb(f)->'detail' AS detail ${FROM} WHERE f.id = $1 AND ${SHOWN}`, [id])).rows[0] || null;
 
 const TOTALS = `COUNT(*) FILTER (WHERE s.minutes > 0)::int AS apps, COALESCE(SUM(s.minutes),0)::int AS minutes,
   COALESCE(SUM(s.goals),0)::int AS goals, COALESCE(SUM(s.assists),0)::int AS assists,
@@ -67,4 +60,4 @@ async function fantasy() {
   const real = (await query(`SELECT EXISTS (SELECT 1 ${FROM} WHERE ${SHOWN}) AS ok`)).rows[0].ok;
   return { top: top.rows, teams: count.rows[0].n, next: real ? gw.rows[0] || null : null };
 }
-module.exports = { simulated, clubs, matches, recent, home, match, stats, squad, player, fantasy };
+module.exports = { simulated, clubs, matches, recent, home, oneMatch, SHOWN, SHOWN_PLAYER, stats, squad, player, fantasy };

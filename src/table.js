@@ -1,10 +1,12 @@
 // League table from match rows. Matches in progress count with the score as it stands.
-function buildTable(clubs, matches) {
+// side: 'home' or 'away' counts only those matches for each club.
+function buildTable(clubs, matches, side) {
   const rows = new Map(clubs.map((c) => [c.id, { club: c.id, p: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, gd: 0, pts: 0, form: [], live: false }]));
   const counted = matches.filter((m) => m.started && m.hs !== null && m.as !== null && !['ABD', 'CANC', 'PST'].includes(m.status))
     .sort((a, b) => new Date(a.kickoff) - new Date(b.kickoff));
   for (const m of counted) {
-    for (const [id, f, a] of [[m.home, m.hs, m.as], [m.away, m.as, m.hs]]) {
+    for (const [id, f, a, where] of [[m.home, m.hs, m.as, 'home'], [m.away, m.as, m.hs, 'away']]) {
+      if (side && where !== side) continue;
       const r = rows.get(id);
       if (!r) continue;
       r.p++; r.gf += f; r.ga += a;

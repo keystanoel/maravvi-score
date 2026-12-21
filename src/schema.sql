@@ -14,3 +14,11 @@ CREATE TABLE IF NOT EXISTS score.subscriptions (
 );
 -- Last state seen per match, so a restart neither misses nor repeats an alert
 CREATE TABLE IF NOT EXISTS score.match_state (fixture_id INT PRIMARY KEY, state JSONB NOT NULL);
+-- Player of the match: one vote per browser per match, changeable until voting closes
+CREATE TABLE IF NOT EXISTS score.votes (
+  fixture_id INT NOT NULL,
+  voter      TEXT NOT NULL,
+  player_id  INT NOT NULL,
+  at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (fixture_id, voter)
+);
