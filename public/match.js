@@ -1,7 +1,7 @@
 // Match page: tabs, pitch, head-to-head, voting and the player panel.
 export default function setup(ctx) {
   const { S, esc, shirt, club, api, fmt, time, tiles, shown, isLive, stateText, note, list, tableHtml, toast, render, color } = ctx;
-  const ui = { lineup: 'pitch', side: 'home', stat: 'rating', table: 'table', h2h: 'meetings', about: 'home' };
+  const ui = { show: 'rating', lineup: 'pitch', side: 'home', stat: 'rating', table: 'table', h2h: 'meetings', about: 'home' };
   let cur = null, poll = null, keep = false, open = null, versus = null;
   const TABS = [['details', 'Details'], ['commentary', 'Commentary'], ['lineups', 'Line-ups'], ['stats', 'Statistics'], ['standings', 'Standings'], ['h2h', 'H2H'], ['media', 'Media']];
   const P = (id) => cur.players.find((p) => p.id === id);
@@ -63,27 +63,41 @@ export default function setup(ctx) {
   /* ---------- Line-ups ---------- */
   const marks = (p) => `${'⚽'.repeat(Math.min(3, p.goals))}${p.yellow ? '<span class="yc"></span>' : ''}${p.red ? '<span class="rc"></span>' : ''}${cur.events.some((e) => e.kind === 'sub' && e.out === p.id) ? '<span class="off">↓</span>' : ''}${cur.events.some((e) => e.kind === 'sub' && e.in === p.id) ? '<span class="in">↑</span>' : ''}`;
   function pitch(m) {
+    if (!SHOW.some(([x]) => x === ui.show)) ui.show = 'rating';
     const half = (side) => {
       const l = cur.lineups[side], n = l.rows.length;
       return l.rows.map((row, i) => { const y = ((i + 0.55) / n) * 48; return row.map((id, k) => { const p = P(id); if (!p) return ''; const x = ((k + 0.5) / row.length) * 100;
-        return `<button class="pp" data-p="${id}" style="left:${side === 'home' ? x : 100 - x}%;top:${side === 'home' ? y : 100 - y}%">${shirt({ ...club(p.club), logo: null })}${badge(p)}<span class="mk">${marks(p)}</span><span class="nm">${p.num ? `${p.num} ` : ''}${esc(short(p.name))}</span></button>`; }).join(''); }).join('');
+        return `<button class="pp" data-p="${id}" style="left:${side === 'home' ? x : 100 - x}%;top:${side === 'home' ? y : 100 - y}%">${shirt({ ...club(p.club), logo: null })}${tag(p)}<span class="mk">${marks(p)}</span><span class="nm">${p.num ? `${p.num} ` : ''}${esc(short(p.name))}</span></button>`; }).join(''); }).join('');
     };
     return `<div class="pitchbar"><b>${esc(club(m.home).name)}</b><span>${esc(cur.lineups.home.formation || '')}</span></div><div class="pitch"><svg viewBox="0 0 100 150" preserveAspectRatio="none" aria-hidden="true"><path d="M2 2H98V148H2ZM2 75H98M25 2V22H75V2M25 148V128H75V148M38 2V9H62V2M38 148V141H62V148"/><ellipse cx="50" cy="75" rx="14" ry="13"/></svg>${half('home')}${half('away')}</div><div class="pitchbar"><b>${esc(club(m.away).name)}</b><span>${esc(cur.lineups.away.formation || '')}</span></div>`;
   }
-  const LIST = [['rating', 'Rating'], ['minutes', 'Minutes'], ['goals', 'Goals'], ['assists', 'Assists'], ['shots', 'Shots'], ['passes', 'Passes'], ['tackles', 'Tackles'], ['saves', 'Saves'], ['fouls', 'Fouls']];
-  const val = (p, k) => (k === 'rating' ? p.rating?.total : ['minutes', 'goals', 'assists', 'saves'].includes(k) ? p[k] : p.stats?.[k]);
+  /* What each player shows: the same choice for the pitch and the list */
+  const FLAG = { Malawi: '🇲🇼', Zambia: '🇿🇲', Zimbabwe: '🇿🇼', Mozambique: '🇲🇿', Tanzania: '🇹🇿', 'South Africa': '🇿🇦', Nigeria: '🇳🇬', 'DR Congo': '🇨🇩', Burundi: '🇧🇮' };
+  const SHOW = [['rating', 'Ratings'], ['height', 'Height'], ['age', 'Age'], ['nationality', 'Nationality'], ['distance', 'Distance covered'], ['value', 'Market value'], ['fantasy', 'Fantasy']];
+  const LIST = [...SHOW, ['minutes', 'Minutes'], ['goals', 'Goals'], ['assists', 'Assists'], ['shots', 'Shots'], ['passes', 'Passes'], ['tackles', 'Tackles'], ['saves', 'Saves'], ['fouls', 'Fouls']];
+  const started = () => cur.match.started;
+  const val = (p, k) => ({ rating: started() ? p.rating?.total : p.avg, height: p.bio?.height, age: p.bio?.age, nationality: p.bio?.nationality, distance: p.stats?.distance, value: p.bio?.value,
+    fantasy: started() ? p.fantasy?.points : p.fantasy?.price }[k] ?? (['minutes', 'goals', 'assists', 'saves'].includes(k) ? p[k] : p.stats?.[k]));
+  const text = (p, k) => { const v = val(p, k); if (v == null) return '–';
+    return { rating: () => v.toFixed(1), height: () => `${v} cm`, age: () => `${v}`, nationality: () => `${FLAG[v] || ''} ${k === ui.show && ui.lineup === 'pitch' ? '' : v}`.trim(), distance: () => `${v.toFixed(1)} km`, value: () => `MK ${v >= 10 ? Math.round(v) : v.toFixed(1)}m`, fantasy: () => (started() ? `${v} pts` : `K${v.toFixed(1)}m`) }[k]?.() ?? `${v}`; };
+  const tag = (p) => { const k = ui.show; if (k === 'rating') { const v = val(p, k); return v == null ? '' : `<b class="rt ${rateCls(v)} ${started() ? '' : 'avg'}">${v.toFixed(1)}</b>`; } const t = text(p, k); return t === '–' ? '' : `<b class="tg ${k === 'nationality' ? 'fl' : ''}">${t}</b>`; };
+  const WHY = { rating: () => (started() ? '' : 'Before kick-off: each player’s average rating this season.'), fantasy: () => (started() ? 'Fantasy points scored in this match.' : 'Fantasy price.'), distance: () => (cur.players.some((p) => p.stats?.distance != null) ? 'Kilometres run in this match.' : started() ? 'The results feed does not supply distance covered.' : 'Distance covered appears once the match starts.'),
+    value: () => (cur.simulated ? 'Market value going into this match.' : ''), height: () => '', age: () => '', nationality: () => '' };
+  const showChips = () => `<div class="chips tight" role="group" aria-label="Show on players">${SHOW.map(([v, n]) => `<button data-ui="show:${v}" aria-pressed="${v === ui.show}">${n}</button>`).join('')}</div>${WHY[ui.show]() ? `<p class="soft sm">${WHY[ui.show]()}</p>` : ''}${!cur.simulated && ['height', 'age', 'nationality', 'value'].includes(ui.show) ? '<p class="soft sm">The results feed does not supply this.</p>' : ''}`;
   function playerList(m) {
-    const have = LIST.filter(([k]) => cur.players.some((p) => val(p, k) != null)), k = have.some(([x]) => x === ui.stat) ? ui.stat : 'minutes';
-    const ps = cur.players.filter((p) => p.minutes > 0).sort((a, b) => (val(b, k) ?? -1) - (val(a, k) ?? -1) || a.name.localeCompare(b.name)), max = Math.max(1, ...ps.map((p) => val(p, k) || 0));
-    if (!ps.length) return note('Figures appear once the match starts', 'Until then, use the pitch view to see the probable line-ups.');
-    return `<div class="chips tight" role="group" aria-label="Figure">${have.map(([v, n]) => `<button data-ui="stat:${v}" aria-pressed="${v === k}">${n}</button>`).join('')}</div><div class="card">${ps.map((p) => `<button class="pl bt" data-p="${p.id}">${shirt(club(p.club))}<span class="n">${esc(p.name)}<span class="bar ${p.club === m.home ? '' : 'aw'}"><i style="width:${((val(p, k) || 0) / max) * 100}%"></i></span></span><span class="v">${val(p, k) == null ? '–' : k === 'rating' ? val(p, k).toFixed(1) : val(p, k)}</span></button>`).join('')}</div>`;
+    const k = ui.show, num = k !== 'nationality';
+    const named = new Set(Object.values(cur.lineups).flatMap((l) => [...l.rows.flat(), ...l.subs]));
+    const ps = cur.players.filter((p) => (started() ? p.minutes > 0 : named.has(p.id))).sort((a, b) => (num ? (val(b, k) ?? -1) - (val(a, k) ?? -1) : String(val(a, k) ?? '~').localeCompare(String(val(b, k) ?? '~'))) || a.name.localeCompare(b.name)), max = Math.max(1, ...ps.map((p) => (num ? val(p, k) || 0 : 0)));
+    if (!ps.length) return note('Nothing to show yet', 'Players appear here once the line-ups are out.');
+    const extra = LIST.slice(SHOW.length).filter(([x]) => cur.players.some((p) => val(p, x) != null));
+    return `${extra.length ? `<div class="chips tight" role="group" aria-label="Match figures">${extra.map(([v, n]) => `<button data-ui="show:${v}" aria-pressed="${v === k}">${n}</button>`).join('')}</div>` : ''}<div class="card">${ps.map((p) => `<button class="pl bt" data-p="${p.id}">${shirt(club(p.club))}<span class="n">${esc(p.name)}<span class="bar ${p.club === m.home ? '' : 'aw'}"><i style="width:${num ? ((val(p, k) || 0) / max) * 100 : 0}%"></i></span></span><span class="v">${text(p, k)}</span></button>`).join('')}</div>`;
   }
   function lineups(m) {
     const l = cur.lineups, ready = l.home?.rows.length && l.away?.rows.length;
     const STATUS = { i: 'Injured', s: 'Suspended', u: 'Not in the squad', d: 'Doubtful' };
     const bench = (side) => `<div><div class="head"><h3>${esc(club(m[side]).name)}</h3></div><div class="card"><div class="pl"><span class="pos">Coach</span><span class="n">${l[side]?.coach ? `<b>${esc(l[side].coach)}</b>` : '<span class="soft">Not supplied</span>'}</span></div>${(l[side]?.subs || []).map((id) => { const p = P(id); if (!p) return ''; const on = cur.events.find((e) => e.kind === 'sub' && e.in === id); return `<button class="pl bt" data-p="${id}"><span class="pos">${p.pos}</span><span class="n">${esc(p.name)}</span><span class="soft sm">${on ? `on ${min(on)}` : ''}</span>${badge(p)}</button>`; }).join('')}</div></div>`;
     const away = (side) => { const ps = cur.absent.filter((p) => p.club === m[side]).sort((a, b) => 'isud'.indexOf(a.status) - 'isud'.indexOf(b.status)); return `<div><div class="head"><h3>${esc(club(m[side]).name)}</h3></div><div class="card">${ps.map((p) => `<a class="pl" href="/player/${p.id}"><span class="pos">${p.pos}</span><span class="n">${esc(p.name)}<br><span class="soft sm">${STATUS[p.status]}${p.status === 'd' && p.chance != null ? `, ${p.chance}% chance` : ''}${p.reason ? ` · ${esc(p.reason)}` : ''}</span></span><span class="dot ${p.status}"></span></a>`).join('') || '<div class="note">Everyone is available.</div>'}</div></div>`; };
-    return `${ready ? `${l.home.expected ? `<p class="lnote"><b>Expected line-ups.</b> Confirmed line-ups appear 1 hour before kick-off, at ${time(new Date(+new Date(m.kickoff) - 3600e3))}.</p>` : !m.started ? '<p class="lnote ok"><b>Confirmed line-ups.</b></p>' : ''}${chips('lineup', [['pitch', 'Pitch'], ['list', 'Player list']])}${ui.lineup === 'list' ? playerList(m) : `${pitch(m)}<p class="soft sm">Tap a player for details.</p>`}` : note('Line-ups not announced', 'They appear here when the clubs name their teams, about 1 hour before kick-off.')}
+    return `${ready ? `${l.home.expected ? `<p class="lnote"><b>Expected line-ups.</b> Confirmed line-ups appear 1 hour before kick-off, at ${time(new Date(+new Date(m.kickoff) - 3600e3))}.</p>` : !m.started ? '<p class="lnote ok"><b>Confirmed line-ups.</b></p>' : ''}${chips('lineup', [['pitch', 'Pitch'], ['list', 'Player list']])}${showChips()}${ui.lineup === 'list' ? playerList(m) : `${pitch(m)}<p class="soft sm">Tap a player for details.</p>`}` : note('Line-ups not announced', 'They appear here when the clubs name their teams, about 1 hour before kick-off.')}
       ${ready || l.home || l.away ? `${head('Coaches and substitutes')}<div class="two">${bench('home')}${bench('away')}</div>` : ''}
       ${m.finished ? '' : `${head('Injuries and suspensions')}<div class="two">${away('home')}${away('away')}</div>`}`;
   }
@@ -155,7 +169,7 @@ export default function setup(ctx) {
 
   /* ---------- Player panel ---------- */
   const dlg = document.createElement('dialog'); dlg.className = 'sheet'; dlg.setAttribute('aria-label', 'Player'); document.body.append(dlg);
-  const FIG = [['shots', 'Shots'], ['onTarget', 'Shots on target'], ['passes', 'Passes'], ['passAcc', 'Pass accuracy', '%'], ['keyPasses', 'Chances created'], ['touches', 'Touches'], ['dribbles', 'Dribbles'], ['tackles', 'Tackles'], ['interceptions', 'Interceptions'], ['duelsWon', 'Duels won'], ['fouls', 'Fouls'], ['offsides', 'Offsides']];
+  const FIG = [['distance', 'Distance covered', ' km'], ['shots', 'Shots'], ['onTarget', 'Shots on target'], ['passes', 'Passes'], ['passAcc', 'Pass accuracy', '%'], ['keyPasses', 'Chances created'], ['touches', 'Touches'], ['dribbles', 'Dribbles'], ['tackles', 'Tackles'], ['interceptions', 'Interceptions'], ['duelsWon', 'Duels won'], ['fouls', 'Fouls'], ['offsides', 'Offsides']];
   const figures = (p) => [['Goals', p.goals], ['Assists', p.assists], ...(p.pos === 'GK' ? [['Saves', p.saves]] : []), ...FIG.filter(([k]) => p.stats?.[k] != null).map(([k, n, u]) => [n, p.stats[k], u])];
   function heat(p) {
     if (!p.heat) return '<p class="soft sm">The results feed does not supply player positions, so there is no heatmap for this match.</p>';

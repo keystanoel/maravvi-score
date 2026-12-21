@@ -22,3 +22,13 @@ CREATE TABLE IF NOT EXISTS score.votes (
   at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (fixture_id, voter)
 );
+-- Ratings of finished matches, kept so market values can follow form. sig spots a result changed afterwards.
+CREATE TABLE IF NOT EXISTS score.rated (fixture_id INT PRIMARY KEY, sig TEXT NOT NULL, kickoff TIMESTAMPTZ NOT NULL);
+CREATE TABLE IF NOT EXISTS score.ratings (
+  fixture_id INT NOT NULL,
+  player_id  INT NOT NULL,
+  rating     NUMERIC(3,1) NOT NULL,
+  kickoff    TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (fixture_id, player_id)
+);
+CREATE INDEX IF NOT EXISTS ratings_player ON score.ratings (player_id, kickoff);

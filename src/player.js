@@ -68,8 +68,7 @@ async function profile(id) {
   const potm = (await query(`SELECT COUNT(*)::int n FROM (SELECT DISTINCT ON (v.fixture_id) v.fixture_id, v.player_id FROM score.votes v
       JOIN public.fixtures f ON f.id = v.fixture_id AND f.finished_at < NOW() - INTERVAL '30 minutes'
       GROUP BY v.fixture_id, v.player_id ORDER BY v.fixture_id, COUNT(*) DESC, v.player_id) w WHERE w.player_id = $1`, [p.id])).rows[0].n;
-  const firstKick = (await query(`SELECT MIN(f.kickoff) k FROM public.fixtures f WHERE ${D.SHOWN}`)).rows[0].k;
-  const startYear = firstKick ? new Date(firstKick).getUTCFullYear() - (new Date(firstKick).getUTCMonth() < 2 ? 1 : 0) : new Date().getUTCFullYear();
+  const startYear = await require('./store').seasonStart();
   const season = `${startYear}/${String((startYear + 1) % 100).padStart(2, '0')}`;
 
   /* Details only the simulated season can give */

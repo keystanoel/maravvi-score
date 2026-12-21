@@ -29,6 +29,7 @@ async function check() {
   }
   lastSeen = seen;
   await alerts(await D.recent(), await D.simulated());
+  await require('./store').catchUp(); // ratings of newly finished matches, for market values
 }
 
 async function alerts(list, sim) {

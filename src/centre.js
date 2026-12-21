@@ -12,6 +12,7 @@ async function people(m) {
   return (await query(`SELECT p.id, p.name, p.position AS pos, p.club_id AS club, p.price::float AS price, p.status, p.ext_id AS ext,
       to_jsonb(p)->>'reason' AS reason, (to_jsonb(p)->>'chance')::int AS chance,
       (to_jsonb(p)->>'bench_gw')::int AS bench_gw,
+      p.price::float AS fprice, s.points AS fpts,
       s.minutes, s.goals, s.assists, s.goals_conceded AS conceded, s.saves, s.pens_saved, s.pens_missed, s.yellow, s.red, s.own_goals
     FROM public.players p LEFT JOIN public.player_stats s ON s.player_id = p.id AND s.fixture_id = $1
     WHERE (p.club_id IN ($2,$3) AND ${D.SHOWN_PLAYER}) OR s.id IS NOT NULL ORDER BY p.id`, [m.id, m.home, m.away])).rows;
@@ -150,8 +151,21 @@ async function centre(id, { lite = false } = {}) {
     for (const k of ['minutes', 'goals', 'assists', 'conceded', 'saves', 'pens_saved', 'pens_missed', 'yellow', 'red', 'own_goals']) q[k] = p[k] || 0;
     const home = p.club === m.home;
     q.rating = m.started ? rate(q, { scored: (home ? m.hs : m.as) || 0, conceded: (home ? m.as : m.hs) || 0 }) : null;
+    q.fantasy = { price: p.fprice, points: p.minutes > 0 || p.fpts ? p.fpts : null };
     return q;
   });
+  /* For the line-up filters: details, market value and season average going into this match */
+  const S = require('./store'), B = require('./bio');
+  const before = await S.form(players.map((p) => p.id), m.kickoff), year = simulated ? await S.seasonStart() : null, names = clubList.map((c) => c.name);
+  for (const q of players) {
+    const list = before[q.id] || [];
+    q.avg = list.length ? Math.round((list.reduce((a, b) => a + b, 0) / list.length) * 100) / 100 : null;
+    if (!simulated) continue;
+    const b = B.bio({ id: q.id, pos: q.pos, price: all.find((p) => p.id === q.id).fprice }, clubs[q.club].name, names, year);
+    const born = new Date(`${b.dob}T00:00:00Z`), at = new Date(m.kickoff);
+    q.bio = { nationality: b.nationality, height: b.height, age: at.getUTCFullYear() - born.getUTCFullYear() - (at < new Date(Date.UTC(at.getUTCFullYear(), born.getUTCMonth(), born.getUTCDate())) ? 1 : 0), value: S.value(b.baseValue, list) };
+  }
+  if (m.finished && !lite) S.record({ match: m, players }).catch((e) => console.error('[ratings]', e.message));
   const out = all.filter((p) => ['i', 's', 'u', 'd'].includes(p.status)).map((p) => ({ id: p.id, name: p.name, pos: p.pos, club: p.club, status: p.status, reason: p.reason, chance: p.chance }));
   return { match: m, simulated, players, lineups, events: events.sort((a, b) => a.min - b.min || (a.extra || 0) - (b.extra || 0)), half: told.half, commentary: told.list, stats, momentum, absent: m.finished ? [] : out, scorers, media: news };
 }

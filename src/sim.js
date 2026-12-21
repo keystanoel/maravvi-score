@@ -86,6 +86,7 @@ function play(m, players, fixed = {}) {
     p.stats = { shots: p.goals, onTarget: p.goals, passes, passAcc: int(68, 90), keyPasses: Math.max(p.assists, Math.round(key * f * v())), tackles: Math.round(win * 0.55 * f * v()), interceptions: Math.round(win * 0.45 * f * v()),
       duelsWon: Math.round((p.pos === 'GK' ? 1 : 6) * f * v()), dribbles: Math.round((p.pos === 'FWD' || p.pos === 'MID' ? 2 : 0.3) * f * v()), fouls: Math.max(p.yellow || p.red ? 1 : 0, Math.round((p.pos === 'GK' ? 0 : 1.1) * f * r() * 1.6)), offsides: p.pos === 'FWD' ? int(0, 2) : 0, touches: 0 };
     p.stats.touches = Math.round(passes * 1.35) + int(4, 12);
+    p.stats.distance = Math.round(({ GK: 5.3, DEF: 9.9, MID: 11.0, FWD: 9.7 }[p.pos] || 10) * f * (0.9 + r() * 0.2) * 10) / 10; // km
   }
   /* Shots: those on target match the goals plus the other keeper's saves */
   const shots = [];

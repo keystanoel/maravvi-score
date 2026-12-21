@@ -180,3 +180,5 @@ select { width: 100%; min-height: 44px; border-radius: 10px; border: 1px solid v
 .sc2 { font: 700 1.1rem/1 var(--cond); text-align: center; border-radius: 5px; padding: 4px 0; } .sc2.w { background: var(--win); color: #fff; } .sc2.d { background: var(--draw); color: #fff; } .sc2.l { background: var(--loss); color: #fff; }
 @media (max-width: 420px) { .pm { grid-template-columns: 46px 22px minmax(0, 1fr) 44px 34px; } .pm .ga { grid-column: 3; grid-row: 2; } }
 .seasonhead { display: flex; align-items: center; gap: 14px; }
+
+.pp .tg { position: absolute; top: -6px; left: calc(50% + 6px); font: 700 .8rem/1 var(--cond); background: #fff; color: #12211f; padding: 3px 5px; border-radius: 5px; white-space: nowrap; box-shadow: 0 1px 2px #0004; } .pp .tg.fl { font-size: 1rem; background: none; box-shadow: none; padding: 0; } .rt.avg { opacity: .85; outline: 1px dashed #fff; }
