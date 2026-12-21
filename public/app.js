@@ -3,7 +3,7 @@ const app = $('#app');
 const FANTASY = document.body.dataset.fantasy;
 const TZ = 'Africa/Blantyre';
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const S = { clubs: {}, matches: [], table: [], loaded: false, offline: false };
+const S = { clubs: {}, matches: [], table: [], simulated: false, loaded: false, offline: false };
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window */ } } };
 let follow = new Set(store.get('follow', []));
 
@@ -51,7 +51,7 @@ const note = (title, text, extra = '') => `<div class="card"><div class="note"><
 const starIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.700 5.700 6.300.8-4.600 4.300 1.200 6.200L12 17l-5.600 3 1.200-6.200L3 9.500l6.300-.8Z" stroke-linejoin="round"/></svg>';
 const star = (c) => `<button class="star" data-star="${c.id}" aria-pressed="${follow.has(c.id)}" aria-label="Follow ${esc(c.name)}">${starIcon}</button>`;
 const POS = { GK: 'Goalkeeper', DEF: 'Defender', MID: 'Midfielder', FWD: 'Forward' };
-const NONE = note('No matches yet', 'The FDH Bank Premiership schedule appears here as soon as the results feed is switched on.');
+const NONE = note('No matches yet', 'The schedule appears here as soon as it is ready.');
 
 /* ---------- Pages ---------- */
 const byDay = () => { const d = {}; S.matches.forEach((m) => (d[dayKey(m.kickoff)] ||= []).push(m)); return d; };
@@ -60,13 +60,11 @@ function matchesPage(_, q) {
   const days = byDay(), keys = Object.keys(days).sort(), today = dayKey(new Date());
   // Today, else the next matchday, else the last one played
   const pick = days[q.get('day')] ? q.get('day') : days[today] ? today : keys.find((k) => k > today) || keys.at(-1);
-  const i = keys.indexOf(pick);
-  const near = keys.slice(Math.max(0, i - 8), i + 9);
   const mine = (m) => follow.has(m.home) || follow.has(m.away);
   const today_ = days[pick], live = S.matches.filter(isLive).filter((m) => dayKey(m.kickoff) !== pick);
   const fav = today_.filter(mine), rest = today_.filter((m) => !mine(m));
   const order = (a) => [...a].sort((x, y) => isLive(y) - isLive(x));
-  return `<h1 class="skip">Matches</h1><nav class="days" aria-label="Matchdays">${near.map((k) => `<a href="/?day=${k}" ${k === pick ? 'aria-current="date"' : ''}>${k === today ? 'Today' : fmt(`${k}T10:00:00Z`, { weekday: 'short' })}<b>${fmt(`${k}T10:00:00Z`, { day: 'numeric', month: 'short' })}</b></a>`).join('')}</nav>
+  return `<h1 class="skip">Matches</h1><nav class="days" aria-label="Matchdays">${keys.map((k) => `<a href="/?day=${k}" ${k === pick ? 'aria-current="date"' : ''}>${k === today ? 'Today' : fmt(`${k}T10:00:00Z`, { weekday: 'short' })}<b>${fmt(`${k}T10:00:00Z`, { day: 'numeric', month: 'short' })}</b></a>`).join('')}</nav>
     ${live.length ? `<div class="head"><h2>Live now</h2></div>${list(live)}` : ''}
     <div class="head"><h2>${longDay(pick)}</h2><span class="soft sm">Gameweek ${[...new Set(today_.map((m) => m.gw))].join(', ')}</span></div>
     ${fav.length && rest.length ? `<h3 class="soft" style="margin-bottom:8px">Your clubs</h3>${list(order(fav))}<h3 class="soft" style="margin-bottom:8px">Other matches</h3>${list(order(rest))}` : list(order(today_))}`;
@@ -93,13 +91,16 @@ async function matchPage([id]) {
     const sub = goal ? (e.assist ? `Assist: ${esc(e.assist)}` : 'Goal') : t === 'subst' ? `Substitution${e.assist ? ` with ${esc(e.assist)}` : ''}` : '';
     return `<div class="ev ${e.club === 'home' ? 'home' : ''} ${goal ? 'goal' : ''}"><span class="min">${e.min ?? ''}${e.extra ? `+${e.extra}` : ''}'</span><span class="x">${main}${sub ? `<small>${sub}</small>` : ''}</span></div>`;
   }).join('');
+  // Results without a timeline: list scorers and cards from the player figures, without minutes
+  const x = (n) => (n > 1 ? ` ×${n}` : '');
+  const tally = d.players.filter((p) => p.goals || p.own_goals || p.yellow || p.red).sort((p, q) => q.goals - p.goals || q.own_goals - p.own_goals).map((p) => `<div class="ev ${p.club === h.id ? 'home' : ''} ${p.goals ? 'goal' : ''}"><span class="min"></span><span class="x">${p.red ? '<span class="rc" role="img" aria-label="Red card"></span> ' : ''}${p.yellow ? '<span class="yc" role="img" aria-label="Yellow card"></span> ' : ''}${esc(p.name)}${p.goals || p.own_goals ? `<small>${[p.goals ? `Goal${x(p.goals)}` : '', p.own_goals ? `Own goal${x(p.own_goals)}` : ''].filter(Boolean).join(', ')}</small>` : ''}</span></div>`);
   const side = (c) => { const ps = d.players.filter((p) => p.club === c.id && p.minutes > 0); return `<div><div class="head"><h3>${esc(c.name)}</h3></div><div class="card">${ps.map((p) => `<a class="pl" href="/player/${p.id}"><span class="pos">${p.pos}</span><span class="n">${esc(p.name)}</span><span class="soft sm">${p.minutes} min</span></a>`).join('') || '<div class="note">Not announced yet.</div>'}</div></div>`; };
   const past = S.matches.filter((x) => x.finished && x.id !== m.id && [x.home, x.away].includes(m.home) && [x.home, x.away].includes(m.away));
   const text = shown(m) ? `${h.name} ${m.hs ?? 0}–${m.as ?? 0} ${a.name} (${stateText(m)})` : `${h.name} v ${a.name}, ${fmt(m.kickoff, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
   return `<section class="board ${isLive(m) ? 'is-live' : ''}" data-m="${m.id}"><h1 class="skip">${esc(h.name)} v ${esc(a.name)}</h1><div class="meta">Gameweek ${m.gw} · ${fmt(m.kickoff, { weekday: 'short', day: 'numeric', month: 'short' })}, ${time(m.kickoff)}${m.venue ? `<br>${esc(m.venue)}` : ''}</div>
     <div class="row"><a href="/club/${h.id}">${shirt(h)}${esc(h.name)}</a><div class="mid">${shown(m) ? tiles(m) : `<span class="ko">${time(m.kickoff)}</span>`}<span class="st">${stateText(m)}</span></div><a href="/club/${a.id}">${shirt(a)}${esc(a.name)}</a></div></section>
-    <div class="acts"><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`${text}\n${location.origin}/match/${m.id}`)}">Share on WhatsApp</a>${m.finished ? '' : '<a class="btn main" href="/alerts">Get goal alerts</a>'}</div>
-    ${ev.length ? `<div class="head"><h2>Match events</h2></div><div class="card">${evHtml}</div>` : shown(m) ? note('No events yet', 'Goals and cards appear here as they are reported.') : ''}
+    <div class="acts"><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`${S.simulated ? 'Simulated match: ' : ''}${text}\n${location.origin}/match/${m.id}`)}">Share on WhatsApp</a>${m.finished ? '' : '<a class="btn main" href="/alerts">Get goal alerts</a>'}</div>
+    ${ev.length ? `<div class="head"><h2>Match events</h2></div><div class="card">${evHtml}</div>` : tally.length ? `<div class="head"><h2>Goals and cards</h2></div><div class="card">${tally.join('')}</div>` : shown(m) ? (m.finished ? '' : note('No events yet', 'Goals and cards appear here as they are reported.')) : ''}
     ${d.players.length ? `<div class="head"><h2>Who played</h2></div><div class="two">${side(h)}${side(a)}</div>` : ''}
     ${past.length ? `<div class="head"><h2>Earlier this season</h2></div>${list(past, { date: true })}` : ''}
     <div class="head"><h2>In the table</h2></div>${tableHtml(S.table.filter((r) => r.club === m.home || r.club === m.away), false)}`;
@@ -195,7 +196,7 @@ async function render({ moved = false } = {}) {
   catch (e) { html = e.status === 404 ? missing() : note('Could not load this page', 'Check your connection and try again.', '<button class="btn" data-retry>Try again</button>'); }
   if (my !== turn) return; // the person has already moved on
   const strip = $('.days')?.scrollLeft;
-  app.innerHTML = (S.offline ? '<p class="soft sm">No connection. These are the last scores we have.</p>' : '') + html;
+  app.innerHTML = (S.simulated ? '<p class="sim"><b>Simulated season.</b> Fixtures, players and results are made up for testing. They are not real matches.</p>' : '') + (S.offline ? '<p class="soft sm">No connection. These are the last scores we have.</p>' : '') + html;
   const h1 = $('#app h1');
   document.title = `${h1 && url.pathname !== '/' ? h1.textContent : r ? r[2] : 'Not found'} — Maravvi Score`;
   const sel = $('.days [aria-current]');
@@ -233,7 +234,7 @@ document.addEventListener('submit', async (e) => {
 addEventListener('popstate', () => render({ moved: true }));
 
 /* ---------- Data and live updates ---------- */
-function take(d) { S.clubs = Object.fromEntries(d.clubs.map((c) => [c.id, c])); S.matches = d.matches; S.table = d.table; S.loaded = true; }
+function take(d) { S.clubs = Object.fromEntries(d.clubs.map((c) => [c.id, c])); S.matches = d.matches; S.table = d.table; S.simulated = !!d.simulated; S.loaded = true; }
 async function load() {
   try { take(await api('/home')); S.offline = !navigator.onLine; } catch { S.offline = true; }
   if (!S.loaded) { app.innerHTML = note('Could not load the scores', 'Check your connection and try again.', '<button class="btn" data-retry>Try again</button>'); return; }

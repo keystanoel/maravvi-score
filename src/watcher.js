@@ -18,18 +18,20 @@ function stream(req, res) {
 }
 const emit = (event, data) => { const s = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`; clients.forEach((c) => c.write(s)); };
 
+let changedHook = () => {};
 async function check() {
-  const list = await D.recent();
-  const seen = new Map(list.map((m) => [m.id, JSON.stringify([m.hs, m.as, m.status, m.started, m.finished, m.elapsed, m.kickoff, (m.events || []).length])]));
+  // Every match, not only today's: a simulated gameweek finishes before its dates
+  const list = await D.matches();
+  const seen = new Map(list.map((m) => [m.id, JSON.stringify([m.hs, m.as, m.status, m.started, m.finished, m.elapsed, m.kickoff, m.synced_at])]));
   if (lastSeen) {
-    const changed = list.filter((m) => lastSeen.get(m.id) !== seen.get(m.id)).map(({ events, ...m }) => m);
-    if (changed.length) emit('matches', changed);
+    const changed = list.filter((m) => lastSeen.get(m.id) !== seen.get(m.id)).map((m) => m.id);
+    if (changed.length || lastSeen.size !== seen.size) { changedHook(); emit('matches', changed.slice(0, 50)); }
   }
   lastSeen = seen;
-  await alerts(list);
+  await alerts(await D.recent(), await D.simulated());
 }
 
-async function alerts(list) {
+async function alerts(list, sim) {
   // Only one running copy sends alerts, even while a new deployment overlaps the old one
   const c = await pool.connect();
   const out = [];
@@ -40,7 +42,7 @@ async function alerts(list) {
     const prev = Object.fromEntries((await c.query('SELECT fixture_id, state FROM score.match_state WHERE fixture_id = ANY($1)', [list.map((m) => m.id)])).rows.map((r) => [r.fixture_id, r.state]));
     for (const m of list) {
       const r = diff(prev[m.id], m, clubs[m.home], clubs[m.away]);
-      r.alerts.forEach((a) => out.push([a, m]));
+      r.alerts.forEach((a) => out.push([sim ? { ...a, title: `${a.title} (simulated)` } : a, m]));
       await c.query('INSERT INTO score.match_state VALUES ($1,$2) ON CONFLICT (fixture_id) DO UPDATE SET state=EXCLUDED.state WHERE score.match_state.state <> EXCLUDED.state', [m.id, JSON.stringify(r.state)]);
     }
     await c.query('COMMIT');
@@ -48,7 +50,8 @@ async function alerts(list) {
   for (const [a, m] of out) await push.broadcast(a, m);
 }
 
-function start() {
+function start(onChange) {
+  changedHook = onChange;
   const loop = async () => {
     try { await check(); } catch (e) { console.error('[watch]', e.message); }
     setTimeout(loop, EVERY);

@@ -8,7 +8,8 @@ Companion to [Maravvi Fantasy](https://fantasy.maravvi.com).
 Both apps use **one database**. Fantasy fetches results from API-Football and saves them. Score only reads them, so one API key and one request allowance serve both apps.
 
 - Score never changes Fantasy's tables. Its own data lives in a separate `score` schema.
-- Score shows **real matches only**: those from the results feed, or with a result entered by an admin. Fantasy's generated practice schedule and sample players stay hidden. Until the feed is on, Score says "No matches yet".
+- **Simulated season:** until the feed brings in real matches, Score shows every game in Fantasy's schedule under a "Simulated season" notice, and alerts say "(simulated)". Use *Simulate results* in Fantasy's admin and open Score pages update within seconds.
+- **Real season:** as soon as Fantasy imports the season from the feed, Score switches by itself to real matches only and the notice goes away.
 - If Fantasy changes the columns of `fixtures`, `clubs`, `players`, `player_stats`, `gameweeks` or `entries`, check `src/data.js`.
 
 ## Features

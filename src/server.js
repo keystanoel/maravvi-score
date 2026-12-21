@@ -79,7 +79,7 @@ app.get('/match/:id', wrap(async (req, res) => {
   const scored = m.started && m.hs !== null;
   html(res, { path: `/match/${m.id}`,
     title: scored ? `${n(m.home)} ${m.hs}–${m.as} ${n(m.away)}` : `${n(m.home)} v ${n(m.away)}`,
-    desc: scored ? `${m.finished ? 'Full time' : 'Live'} on Maravvi Score.` : `${when}${m.venue ? ` · ${m.venue}` : ''}. Follow it live on Maravvi Score.` });
+    desc: (h.simulated ? 'Simulated match, not a real result. ' : '') + (scored ? `${m.finished ? 'Full time' : 'Live'} on Maravvi Score.` : `${when}${m.venue ? ` · ${m.venue}` : ''}. Follow it live on Maravvi Score.`) });
 }));
 app.get('/club/:id', wrap(async (req, res) => {
   const c = (await shared('home', 3000, D.home)).clubs.find((x) => x.id === id(req.params.id));
@@ -101,5 +101,5 @@ app.use((err, req, res, next) => {
 const PORT = process.env.PORT || 3000;
 migrate().then(push.init).then(() => app.listen(PORT, () => {
   console.log(`Maravvi Score running on port ${PORT}`);
-  watcher.start();
+  watcher.start(() => cache.clear()); // open pages reload at once and must not get the old score
 })).catch((e) => { console.error('Could not start:', e.message); process.exit(1); });

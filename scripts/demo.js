@@ -54,7 +54,7 @@ const goals = () => pick([0, 0, 1, 1, 1, 2, 2, 3]);
     }
     ids.splice(1, 0, ids.pop()); // next round: everyone meets someone new
   }
-  // A generated fixture and a sample player, which must never show up in the app
+  // A generated fixture and a sample player, which must not show up once real matches exist
   await query("INSERT INTO fixtures (gameweek_id, home_club_id, away_club_id, kickoff) VALUES (1,1,1,NOW())");
   await query("INSERT INTO players (club_id, name, position, price, news) VALUES (1,'SHOULD NOT SHOW','GK',5,'Sample player')");
   if (process.env.DEMO_STATIC !== '1') {
