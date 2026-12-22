@@ -21,7 +21,7 @@ const DEFAULT = { title: 'Maravvi Score — live Malawi football scores', desc: 
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
-app.use((req, res, next) => { res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin' }); next(); });
+app.use((req, res, next) => { res.set({ 'X-App-Version': VERSION, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin' }); next(); });
 app.get('/api/live', watcher.stream); // before compression, which would hold events back
 app.use(compression());
 app.use(express.json({ limit: '10kb' }));

@@ -7,8 +7,12 @@ const S = { clubs: {}, matches: [], table: [], tableHome: [], tableAway: [], sim
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window */ } } };
 let follow = new Set(store.get('follow', []));
 
+let stale = false;
 const api = async (path, body) => {
   const r = await fetch(`/api${path}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+  // A newer version is live: load it at the next page change (or now, if nothing is being typed)
+  const v = r.headers.get('X-App-Version');
+  if (v && v !== document.body.dataset.v) stale = true;
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(d.error || 'No connection. Try again.'), { status: r.status });
   return d;
@@ -185,7 +189,7 @@ async function render({ moved = false } = {}) {
   match?.after(); if (!url.pathname.startsWith('/match/')) match?.close(); else match?.refresh();
   if (moved) { scrollTo(0, 0); app.focus({ preventScroll: true }); }
 }
-const go = (href) => { history.pushState(null, '', href); render({ moved: true }); };
+const go = (href) => { if (stale) { location.href = href; return; } history.pushState(null, '', href); render({ moved: true }); };
 
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('button');
@@ -234,7 +238,7 @@ function connect() {
   es.addEventListener('matches', () => { last = Date.now(); setTimeout(refresh, Math.random() * 1500); }); // spread the load
 }
 // Hidden pages cost no data; coming back catches up at once
-document.addEventListener('visibilitychange', () => { if (document.hidden) es?.close(); else { connect(); refresh(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) es?.close(); else if (stale && !document.querySelector('form:focus-within, dialog[open]')) location.reload(); else { connect(); refresh(); } });
 addEventListener('online', refresh); addEventListener('offline', () => { S.offline = true; render(); });
 setInterval(() => {
   if (document.hidden) return;
