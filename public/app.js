@@ -173,7 +173,7 @@ async function render({ moved = false } = {}) {
   $('#nav').innerHTML = NAV.map(([h, n, i]) => `<a href="${h}" ${r && r[3] === h ? 'aria-current="page"' : ''}>${i}${n}</a>`).join('');
   let html;
   try { html = r ? await r[1](url.pathname.match(r[0]).slice(1), url.searchParams) : missing(); }
-  catch (e) { html = e.status === 404 ? missing() : note('Could not load this page', 'Check your connection and try again.', '<button class="btn" data-retry>Try again</button>'); }
+  catch (e) { console.error(e); html = e.status === 404 ? missing() : note('Could not load this page', 'Check your connection and try again.', '<button class="btn" data-retry>Try again</button>'); }
   if (my !== turn) return; // the person has already moved on
   const strip = $('.days')?.scrollLeft;
   app.innerHTML = (S.simulated ? '<p class="sim"><b>Simulated season.</b> Fixtures, players and results are made up for testing. They are not real matches.</p>' : '') + (S.offline ? '<p class="soft sm">No connection. These are the last scores we have.</p>' : '') + html;

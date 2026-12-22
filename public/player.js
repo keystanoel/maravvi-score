@@ -45,7 +45,7 @@ export default function setup(ctx) {
       ${last10.map((x, i) => { const [cx, cy] = ax(x); return `<a href="/match/${x.id}"><circle cx="${cx}" cy="${cy}" r="5.5" class="dotp" style="opacity:${1 - i * 0.07}"><title>${esc(`${opp(x).name}, ${when(x)}`)}</title></circle><text x="${cx}" y="${cy + 0.4}" class="dn2">${i + 1}</text></a>`; }).join('')}</svg>
       <p class="soft sm">Average position in each of his last ${last10.length} matches; 1 is the most recent. Attacking left to right.</p></div>` : note('No matches yet', 'His positions appear after his first match.');
     const tr = d ? `${head('Transfer history')}<div class="card">${d.transfers.map((x) => `<div class="pl"><span class="n"><b>${esc(x.to)}</b><br><span class="soft sm">from ${esc(x.from)} · ${fmt(`${x.date}T12:00:00Z`, { month: 'short', year: 'numeric' })}</span></span><span class="sm">${esc(x.fee)}</span></div>`).join('')}</div>` : '';
-    const cmp = other ? radar(cur.attributes, other.attributes) : radar(cur.attributes);
+    const cmp = !cur.attributes ? '' : radar(cur.attributes, other && other.attributes);
     const opts = everyone ? everyone.filter((x) => x.id !== p.id && (p.pos === 'GK') === (x.pos === 'GK')) : [];
     const attrs = cur.attributes ? `${head('Attribute overview', 'This season')}<div class="card pad">${other ? `<div class="mlabel pad0"><span><i class="mh"></i>${esc(p.name)}</span><span><i class="ma"></i>${esc(other.player.name)}</span></div>` : ''}${cmp}
       <label class="lb" for="cmpp">Compare with</label><select id="cmpp"><option value="">Choose a ${p.pos === 'GK' ? 'goalkeeper' : 'player'}</option>${Object.values(S.clubs).map((k) => `<optgroup label="${esc(k.name)}">${opts.filter((x) => x.club === k.id).map((x) => `<option value="${x.id}" ${other && other.player.id === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}</select>
@@ -53,7 +53,7 @@ export default function setup(ctx) {
         return `<div class="card cmpt">${row('Average rating', a.avg ?? 0, b.avg ?? 0, (v) => (v ? v.toFixed(2) : '–'))}${row('Matches', a.apps, b.apps)}${row('Minutes', a.minutes, b.minutes)}${row('Goals', a.goals, b.goals)}${row('Assists', a.assists, b.assists)}${p.pos === 'GK' ? row('Saves', a.saves, b.saves) + row('Clean sheets', a.cleanSheets, b.cleanSheets) : ''}<a class="pl" href="/player/${other.player.id}"><span class="n c">Open ${esc(other.player.name)}’s profile</span></a></div>`; })() : ''}</div>` : '';
     return `<div class="card info">${info.map(([k, v]) => `<div><span class="soft sm">${k}</span><b>${v}</b></div>`).join('')}${d ? '' : '<div class="wide2"><span class="soft sm">Nationality, date of birth, height, foot and value</span><b class="soft">Not supplied by the results feed</b></div>'}</div>
       ${value}${head('Ratings, last 12 months', year.length ? `${year.length} match${year.length === 1 ? '' : 'es'}` : '')}${ratingBars(year, 'Match ratings over the last 12 months')}
-      ${attrs}${head('Positions, last 10 matches')}${pitchView}${tr}`;
+      ${attrs || `${head('Attribute overview')}${note('No figures yet', 'His attributes appear after his first match.')}`}${head('Positions, last 10 matches')}${pitchView}${tr}`;
   }
 
   /* ---------- Matches ---------- */
