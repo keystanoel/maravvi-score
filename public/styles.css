@@ -194,3 +194,4 @@ select { width: 100%; min-height: 44px; border-radius: 10px; border: 1px solid v
 /* Table zones: top 3 CAF qualification, bottom 3 relegation */
 tr.zcaf td:first-child { border-left: 4px solid var(--win); } tr.zrel td:first-child { border-left: 4px solid var(--loss); }
 .zkey { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: -10px 0 18px; } .zk { width: 12px; height: 12px; border-radius: 3px; display: inline-block; } .zk.caf { background: var(--win); } .zk.rel { background: var(--loss); margin-left: 10px; }
+.champ { display: block; width: max-content; margin-top: 3px; font: 700 .72rem/1 system-ui; color: #5c3d00; background: linear-gradient(90deg, #f7c948, #f5a623); border-radius: 99px; padding: 3px 8px; letter-spacing: .02em; }

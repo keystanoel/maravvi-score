@@ -76,12 +76,15 @@ function matchesPage(_, q) {
 
 // Top 3 qualify for CAF competitions, bottom 3 are relegated. Only the overall table has zones (not home or away).
 const CAF_PLACES = 3, RELEGATED = 3;
+// Number 1: champions once every match is played, leaders until then
+const seasonOver = () => S.matches.length > 0 && S.matches.every((m) => m.finished || ['CANC', 'ABD'].includes(m.status));
+const title = (r) => (S.table.includes(r) && r.pos === 1 && r.p > 0 ? `<span class="champ">🏆 ${seasonOver() ? 'Champions' : 'Leaders'}</span>` : '');
 const zoneOf = (r) => (!S.table.includes(r) ? '' : r.pos <= CAF_PLACES ? 'zcaf' : r.pos > S.table.length - RELEGATED ? 'zrel' : '');
-const ZONE_KEY = '<p class="zkey soft sm"><span class="zk caf"></span>Top 3: CAF qualification <span class="zk rel"></span>Bottom 3: relegation</p>';
+const ZONE_KEY = '<p class="zkey soft sm">🏆 1st: champions <span class="zk caf"></span>Top 3: CAF qualification <span class="zk rel"></span>Bottom 3: relegation</p>';
 function tableHtml(rows = S.table, full = true, mark = []) {
   const zoned = rows.some((r) => zoneOf(r));
   return `<div class="card scroll"><table><thead><tr><th>#</th><th class="club">Club</th><th><abbr title="Played">P</abbr></th>${full ? '<th><abbr title="Won">W</abbr></th><th><abbr title="Drawn">D</abbr></th><th><abbr title="Lost">L</abbr></th><th class="wide">Goals</th>' : ''}<th><abbr title="Goal difference">GD</abbr></th><th>Pts</th>${full ? '<th class="wide">Form</th>' : ''}</tr></thead><tbody>
-  ${rows.map((r) => { const c = club(r.club); return `<tr class="${zoneOf(r)} ${r.live ? 'live' : ''} ${mark.length ? (mark.includes(c.id) ? 'pickd' : '') : follow.has(c.id) ? 'mine' : ''}"><td>${r.pos}</td><td class="club"><a href="/club/${c.id}">${shirt(c)}${esc(c.name)}</a></td><td>${r.p}</td>${full ? `<td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td class="wide">${r.gf}:${r.ga}</td>` : ''}<td>${r.gd > 0 ? '+' : ''}${r.gd}</td><td class="pts">${r.pts}</td>${full ? `<td class="wide"><span class="form">${r.form.map((f) => `<i class="${f.r}">${f.r.toUpperCase()}</i>`).join('')}</span></td>` : ''}</tr>`; }).join('')}</tbody></table></div>${zoned ? ZONE_KEY : ''}`;
+  ${rows.map((r) => { const c = club(r.club); return `<tr class="${zoneOf(r)} ${r.live ? 'live' : ''} ${mark.length ? (mark.includes(c.id) ? 'pickd' : '') : follow.has(c.id) ? 'mine' : ''}"><td>${r.pos}</td><td class="club"><a href="/club/${c.id}">${shirt(c)}<span>${esc(c.name)}${title(r)}</span></a></td><td>${r.p}</td>${full ? `<td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td class="wide">${r.gf}:${r.ga}</td>` : ''}<td>${r.gd > 0 ? '+' : ''}${r.gd}</td><td class="pts">${r.pts}</td>${full ? `<td class="wide"><span class="form">${r.form.map((f) => `<i class="${f.r}">${f.r.toUpperCase()}</i>`).join('')}</span></td>` : ''}</tr>`; }).join('')}</tbody></table></div>${zoned ? ZONE_KEY : ''}`;
 }
 const SIDES = [['table', 'All'], ['tableHome', 'Home'], ['tableAway', 'Away']];
 function tablePage(_, q) {

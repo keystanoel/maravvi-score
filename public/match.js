@@ -44,7 +44,7 @@ export default function setup(ctx) {
     if (!poll || poll.state === 'none') return '';
     const closes = poll.closes && new Date(poll.closes).getFullYear() > 2000 ? new Date(poll.closes) : null;
     const votes = `${poll.total} vote${poll.total === 1 ? '' : 's'}`;
-    if (poll.state === 'soon') return `${head('Player of the match')}<div class="card pad soft">Voting opens at kick-off and closes 30 minutes after full time.</div>`;
+    if (poll.state === 'soon') return `${head('Player of the match')}<div class="card pad soft">Voting opens at kick-off and closes ${cur.simulated ? '1 minute after the match is simulated' : '30 minutes after full time'}.</div>`;
     if (poll.state === 'closed') {
       if (!poll.results.length) return `${head('Player of the match')}<div class="card pad soft">Voting has closed. Nobody voted in this match.</div>`;
       const top = poll.results[0].votes;
@@ -52,7 +52,7 @@ export default function setup(ctx) {
     }
     const opts = (side) => cur.players.filter((p) => p.club === m[side] && p.minutes > 0).sort((a, b) => (b.rating?.total || 0) - (a.rating?.total || 0)).map((p) => `<option value="${p.id}" ${poll.mine === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
     return `${head('Player of the match', votes)}<form class="card pad" id="vote"><label for="pick" class="lb">${poll.mine ? 'Your vote is in. You can change it until voting closes.' : 'Who was the best player?'}</label><div class="row2"><select id="pick" name="player" required><option value="">Choose a player</option><optgroup label="${esc(club(m.home).name)}">${opts('home')}</optgroup><optgroup label="${esc(club(m.away).name)}">${opts('away')}</optgroup></select><button class="btn main">${poll.mine ? 'Change vote' : 'Vote'}</button></div>
-      <p class="soft sm">${closes ? `Voting closes at ${time(closes)}, then the result appears here.` : 'Voting closes 30 minutes after full time, then the result appears here.'}</p></form>`;
+      <p class="soft sm">${closes ? `Voting closes at ${time(closes)}, then the result appears here.` : `Voting closes ${cur.simulated ? '1 minute after the match is simulated' : '30 minutes after full time'}, then the result appears here.`}</p></form>`;
   }
   const two = (m) => `${head('In the table')}${tableHtml(S.table.filter((r) => r.club === m.home || r.club === m.away), false)}`;
   function motmCard() {

@@ -68,8 +68,8 @@ async function profile(id) {
   const best = rated.reduce((b, x) => (!b || x.rating > b.rating ? x : b), null);
   const ranking = Object.entries(team).filter(([, v]) => v.length >= Math.min(3, rated.length || 1)).map(([k, v]) => [Number(k), v.reduce((a, b) => a + b, 0) / v.length]).sort((a, b) => b[1] - a[1]);
   const potm = (await query(`SELECT COUNT(*)::int n FROM (SELECT DISTINCT ON (v.fixture_id) v.fixture_id, v.player_id FROM score.votes v
-      JOIN public.fixtures f ON f.id = v.fixture_id AND f.finished_at < NOW() - INTERVAL '30 minutes'
-      GROUP BY v.fixture_id, v.player_id ORDER BY v.fixture_id, COUNT(*) DESC, v.player_id) w WHERE w.player_id = $1`, [p.id])).rows[0].n;
+      JOIN public.fixtures f ON f.id = v.fixture_id AND f.finished_at < NOW() - make_interval(mins => $2)
+      GROUP BY v.fixture_id, v.player_id ORDER BY v.fixture_id, COUNT(*) DESC, v.player_id) w WHERE w.player_id = $1`, [p.id, simulated ? 1 : 30])).rows[0].n;
   const startYear = await require('./store').seasonStart();
   const season = `${startYear}/${String((startYear + 1) % 100).padStart(2, '0')}`;
 

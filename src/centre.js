@@ -5,7 +5,8 @@ const D = require('./data');
 const sim = require('./sim');
 const { rate } = require('./ratings');
 
-const POLL_MINUTES = 30;
+// Player of the match voting closes 30 minutes after full time; 1 minute after a simulated match is simulated
+const POLL_MINUTES = 30, POLL_MINUTES_SIMULATED = 1;
 
 async function people(m) {
   // to_jsonb: works whether or not Fantasy has added these columns yet
@@ -179,7 +180,8 @@ async function pollTimes(id) {
   const m = (await query(`SELECT f.started, f.finished, f.finished_at, f.status, NOW() AS now FROM public.fixtures f WHERE f.id = $1 AND ${D.SHOWN}`, [id])).rows[0];
   if (!m) return null;
   // Without a finishing time we cannot tell when to close, so stay closed
-  const closes = m.finished ? new Date(m.finished_at ? +new Date(m.finished_at) + POLL_MINUTES * 60000 : 0) : null;
+  const mins = (await D.simulated()) ? POLL_MINUTES_SIMULATED : POLL_MINUTES;
+  const closes = m.finished ? new Date(m.finished_at ? +new Date(m.finished_at) + mins * 60000 : 0) : null;
   const off = ['PST', 'CANC', 'ABD'].includes(m.status);
   return { state: off ? 'none' : !m.started ? 'soon' : closes && closes <= m.now ? 'closed' : 'open', closes };
 }
