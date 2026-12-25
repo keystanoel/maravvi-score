@@ -3,7 +3,7 @@ const { query, pool } = require('./db');
 const D = require('./data');
 const B = require('./bio');
 
-const SIG = `COALESCE(f.home_score,-1)||'-'||COALESCE(f.away_score,-1)||'-'||COALESCE(f.finished_at::text,'')||'-'||COALESCE((SELECT SUM(s.minutes*7+s.goals*3+s.assists+s.yellow) FROM public.player_stats s WHERE s.fixture_id=f.id),0)`;
+const SIG = `f.kickoff::text||'-'||COALESCE(f.home_score,-1)||'-'||COALESCE(f.away_score,-1)||'-'||COALESCE(f.finished_at::text,'')||'-'||COALESCE((SELECT SUM(s.minutes*7+s.goals*3+s.assists+s.yellow) FROM public.player_stats s WHERE s.fixture_id=f.id),0)`;
 
 /** Save a finished match's ratings (from the match page's own workings). */
 async function record(c) {
