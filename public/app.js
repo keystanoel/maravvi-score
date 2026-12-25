@@ -88,7 +88,8 @@ function tablePage(_, q) {
 // The match page is loaded when first needed, with the same version tag as this file
 let match;
 async function matchPage(args, q) {
-  match ||= (await import(`./match.js${new URL(import.meta.url).search}`)).default({ S, esc, shirt, club, api, fmt, time, tiles, shown, isLive, stateText, note, list, tableHtml, toast, render, color, fantasy: FANTASY });
+  if (!match) window.loading?.start();
+  try { match ||= (await import(`./match.js${new URL(import.meta.url).search}`)).default({ S, esc, shirt, club, api, fmt, time, tiles, shown, isLive, stateText, note, list, tableHtml, toast, render, color, fantasy: FANTASY }); } finally { window.loading?.stop(); }
   return match.page(args, q);
 }
 
@@ -120,7 +121,8 @@ async function clubPage([id]) {
 }
 let profile;
 async function playerPage(args, q) {
-  profile ||= (await import(`./player.js${new URL(import.meta.url).search}`)).default({ S, esc, shirt, club, api, fmt, note, render, color, fantasy: FANTASY });
+  if (!profile) window.loading?.start();
+  try { profile ||= (await import(`./player.js${new URL(import.meta.url).search}`)).default({ S, esc, shirt, club, api, fmt, note, render, color, fantasy: FANTASY }); } finally { window.loading?.stop(); }
   return profile.page(args, q);
 }
 

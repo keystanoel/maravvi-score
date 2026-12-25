@@ -1,6 +1,7 @@
 @font-face { font-family: Barlow; font-weight: 600; font-display: swap; src: url(/fonts/barlow-condensed-latin-600-normal.woff2) format('woff2'); }
 @font-face { font-family: Barlow; font-weight: 700; font-display: swap; src: url(/fonts/barlow-condensed-latin-700-normal.woff2) format('woff2'); }
 :root {
+  --load-color: #f5a623; --load-spin: #0c7a73;
   --teal: #0e4d4a; --board: #0b3b39; --amber: #f5a623;
   --bg: #eef2f1; --card: #fff; --ink: #12211f; --soft: #566865; --line: #dbe3e1; --link: #0c625d; --live: #9a5b00; --tint: #fdf3df;
   --win: #15803d; --draw: #64748b; --loss: #b91c1c;
