@@ -39,7 +39,7 @@ async function profile(id) {
     ORDER BY f.kickoff`, [p.club, p.id])).rows;
 
   const matches = [], team = {}; // team: every club player's ratings, for the squad ranking
-  const t = { apps: 0, starts: 0, subApps: 0, unused: 0, minutes: 0, goals: 0, assists: 0, yellow: 0, red: 0, cleanSheets: 0, saves: 0, conceded: 0, withStats: 0, passes: 0, passAccSum: 0 };
+  const t = { motm: 0, apps: 0, starts: 0, subApps: 0, unused: 0, minutes: 0, goals: 0, assists: 0, yellow: 0, red: 0, cleanSheets: 0, saves: 0, conceded: 0, withStats: 0, passes: 0, passAccSum: 0 };
   for (const { id: fid } of fixtures) {
     const c = await C.centre(fid, { lite: true }); if (!c) continue;
     const m = c.match, side = m.home === p.club ? 'home' : m.away === p.club ? 'away' : null;
@@ -52,10 +52,12 @@ async function profile(id) {
     const row = { id: m.id, gw: m.gw, kickoff: m.kickoff, home: m.home, away: m.away, hs: m.hs, as: m.as, finished: m.finished, side: s0,
       state: played ? (started || (!subIn && !l) ? 'started' : 'sub') : onBench ? 'unused' : l ? 'out' : 'none',
       minutes: played ? q.minutes : 0, on: subIn ? subIn.min : played ? (q.on ?? 0) : null, off: subOut ? subOut.min : null,
+      motm: !!(played && c.motm && c.motm.final && c.motm.id === p.id),
       rating: played && q.rating ? q.rating.total : null, goals: q ? q.goals : 0, assists: q ? q.assists : 0, yellow: q ? q.yellow : 0, red: q ? q.red : 0,
       spot: played ? spot(q, l) : null };
     matches.push(row);
     if (!played) { if (onBench) t.unused++; continue; }
+    if (row.motm) t.motm++;
     t.apps++; if (row.state === 'started') t.starts++; else t.subApps++;
     for (const k of ['minutes', 'goals', 'assists', 'yellow', 'red', 'saves', 'conceded']) t[k] += q[k] || 0;
     if (q.minutes >= 60 && !q.conceded && ['GK', 'DEF'].includes(p.pos)) t.cleanSheets++;

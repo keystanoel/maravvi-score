@@ -183,3 +183,10 @@ select { width: 100%; min-height: 44px; border-radius: 10px; border: 1px solid v
 .seasonhead { display: flex; align-items: center; gap: 14px; }
 
 .pp .tg { position: absolute; top: -6px; left: calc(50% + 6px); font: 700 .8rem/1 var(--cond); background: #fff; color: #12211f; padding: 3px 5px; border-radius: 5px; white-space: nowrap; box-shadow: 0 1px 2px #0004; } .pp .tg.fl { font-size: 1rem; background: none; box-shadow: none; padding: 0; } .rt.avg { opacity: .85; outline: 1px dashed #fff; }
+
+/* Man of the match */
+.motm { color: var(--amber); font-size: 1.05em; line-height: 1; }
+.pp .pstar { position: absolute; top: -9px; left: calc(50% - 24px); font-size: 1.15rem; text-shadow: 0 1px 2px #0008; }
+.motmcard { width: 100%; display: flex; align-items: center; gap: 12px; padding: 14px; text-align: left; cursor: pointer; border-color: var(--amber); background: linear-gradient(90deg, var(--tint), var(--card) 70%); color: inherit; font: inherit; }
+.motmcard .shirt { width: 40px; height: 40px; } .motmcard .n { flex: 1; min-width: 0; } .motmcard b:first-child { font-size: 1.05rem; }
+.motmlabel { display: block; color: var(--amber); font-weight: 700; font-size: .85rem; }

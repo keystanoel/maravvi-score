@@ -8,7 +8,10 @@ export default function setup(ctx) {
   const short = (n) => { const w = String(n).split(' '); return w.length > 1 ? w.slice(1).join(' ') : n; };
   const chips = (key, opts) => `<div class="chips" role="group">${opts.map(([v, n]) => `<button data-ui="${key}:${v}" aria-pressed="${ui[key] === v}">${n}</button>`).join('')}</div>`;
   const rateCls = (r) => (r >= 8 ? 'r3' : r >= 7 ? 'r2' : r >= 6 ? 'r1' : 'r0');
-  const badge = (p) => (p.rating ? `<b class="rt ${rateCls(p.rating.total)}">${p.rating.total.toFixed(1)}</b>` : '');
+  const isTop = (p) => !!(cur && cur.motm && p && cur.motm.id === p.id);
+  const topName = () => (cur.motm && cur.motm.final ? 'Man of the match' : 'Top rated so far');
+  const STAR = () => `<span class="motm" role="img" aria-label="${topName()}" title="${topName()}">★</span>`;
+  const badge = (p) => (p.rating ? `<b class="rt ${rateCls(p.rating.total)}">${p.rating.total.toFixed(1)}</b>${isTop(p) ? STAR() : ''}` : '');
   const who = (id, name) => (id && P(id) ? `<button class="lk" data-p="${id}">${esc(P(id).name)}</button>` : esc(name || ''));
   const head = (t, r = '') => `<div class="head"><h2>${t}</h2>${r ? `<span class="soft sm">${r}</span>` : ''}</div>`;
   const min = (e) => `${e.min}${e.extra ? `+${e.extra}` : ''}'`;
@@ -52,7 +55,12 @@ export default function setup(ctx) {
       <p class="soft sm">${closes ? `Voting closes at ${time(closes)}, then the result appears here.` : 'Voting closes 30 minutes after full time, then the result appears here.'}</p></form>`;
   }
   const two = (m) => `${head('In the table')}${tableHtml(S.table.filter((r) => r.club === m.home || r.club === m.away), false)}`;
-  const details = (m) => pollHtml(m) + momentum(m) + halves(m) + two(m);
+  function motmCard() {
+    const p = cur.motm && P(cur.motm.id); if (!p) return '';
+    const bits = [p.goals ? `${p.goals} goal${p.goals > 1 ? 's' : ''}` : '', p.assists ? `${p.assists} assist${p.assists > 1 ? 's' : ''}` : '', p.pos === 'GK' && p.saves ? `${p.saves} save${p.saves > 1 ? 's' : ''}` : '', ['GK', 'DEF'].includes(p.pos) && p.minutes >= 60 && !p.conceded ? 'clean sheet' : ''].filter(Boolean);
+    return `${head(topName(), cur.motm.final ? 'Highest Maravvi rating' : 'Changes as the match goes on')}<button class="card motmcard" data-p="${p.id}">${shirt(club(p.club))}<span class="n"><b>${esc(p.name)}</b> <span class="motm" aria-hidden="true">★</span><br><span class="soft sm">${esc(club(p.club).name)}${bits.length ? ` · ${bits.join(', ')}` : ''}</span></span><b class="rt big ${rateCls(p.rating.total)}">${p.rating.total.toFixed(1)}</b></button>`;
+  }
+  const details = (m) => motmCard() + pollHtml(m) + momentum(m) + halves(m) + two(m);
 
   /* ---------- Commentary ---------- */
   function commentary(m) {
@@ -67,7 +75,7 @@ export default function setup(ctx) {
     const half = (side) => {
       const l = cur.lineups[side], n = l.rows.length;
       return l.rows.map((row, i) => { const y = ((i + 0.55) / n) * 48; return row.map((id, k) => { const p = P(id); if (!p) return ''; const x = ((k + 0.5) / row.length) * 100;
-        return `<button class="pp" data-p="${id}" style="left:${side === 'home' ? x : 100 - x}%;top:${side === 'home' ? y : 100 - y}%">${shirt({ ...club(p.club), logo: null })}${tag(p)}<span class="mk">${marks(p)}</span><span class="nm">${p.num ? `${p.num} ` : ''}${esc(short(p.name))}</span></button>`; }).join(''); }).join('');
+        return `<button class="pp" data-p="${id}" style="left:${side === 'home' ? x : 100 - x}%;top:${side === 'home' ? y : 100 - y}%">${shirt({ ...club(p.club), logo: null })}${tag(p)}${isTop(p) ? `<span class="pstar">${STAR()}</span>` : ''}<span class="mk">${marks(p)}</span><span class="nm">${p.num ? `${p.num} ` : ''}${esc(short(p.name))}</span></button>`; }).join(''); }).join('');
     };
     return `<div class="pitchbar"><b>${esc(club(m.home).name)}</b><span>${esc(cur.lineups.home.formation || '')}</span></div><div class="pitch"><svg viewBox="0 0 100 150" preserveAspectRatio="none" aria-hidden="true"><path d="M2 2H98V148H2ZM2 75H98M25 2V22H75V2M25 148V128H75V148M38 2V9H62V2M38 148V141H62V148"/><ellipse cx="50" cy="75" rx="14" ry="13"/></svg>${half('home')}${half('away')}</div><div class="pitchbar"><b>${esc(club(m.away).name)}</b><span>${esc(cur.lineups.away.formation || '')}</span></div>`;
   }
@@ -90,7 +98,7 @@ export default function setup(ctx) {
     const ps = cur.players.filter((p) => (started() ? p.minutes > 0 : named.has(p.id))).sort((a, b) => (num ? (val(b, k) ?? -1) - (val(a, k) ?? -1) : String(val(a, k) ?? '~').localeCompare(String(val(b, k) ?? '~'))) || a.name.localeCompare(b.name)), max = Math.max(1, ...ps.map((p) => (num ? val(p, k) || 0 : 0)));
     if (!ps.length) return note('Nothing to show yet', 'Players appear here once the line-ups are out.');
     const extra = LIST.slice(SHOW.length).filter(([x]) => cur.players.some((p) => val(p, x) != null));
-    return `${extra.length ? `<div class="chips tight" role="group" aria-label="Match figures">${extra.map(([v, n]) => `<button data-ui="show:${v}" aria-pressed="${v === k}">${n}</button>`).join('')}</div>` : ''}<div class="card">${ps.map((p) => `<button class="pl bt" data-p="${p.id}">${shirt(club(p.club))}<span class="n">${esc(p.name)}<span class="bar ${p.club === m.home ? '' : 'aw'}"><i style="width:${num ? ((val(p, k) || 0) / max) * 100 : 0}%"></i></span></span><span class="v">${text(p, k)}</span></button>`).join('')}</div>`;
+    return `${extra.length ? `<div class="chips tight" role="group" aria-label="Match figures">${extra.map(([v, n]) => `<button data-ui="show:${v}" aria-pressed="${v === k}">${n}</button>`).join('')}</div>` : ''}<div class="card">${ps.map((p) => `<button class="pl bt" data-p="${p.id}">${shirt(club(p.club))}<span class="n">${esc(p.name)}${isTop(p) ? ` ${STAR()}` : ''}<span class="bar ${p.club === m.home ? '' : 'aw'}"><i style="width:${num ? ((val(p, k) || 0) / max) * 100 : 0}%"></i></span></span><span class="v">${text(p, k)}</span></button>`).join('')}</div>`;
   }
   function lineups(m) {
     const l = cur.lineups, ready = l.home?.rows.length && l.away?.rows.length;
@@ -196,10 +204,10 @@ export default function setup(ctx) {
     }
     const strip = cur.players.filter((x) => (played ? x.minutes > 0 : true)).sort((x, y) => (x.club === p.club ? 0 : 1) - (y.club === p.club ? 0 : 1) || (y.rating?.total || 0) - (x.rating?.total || 0));
     const at = dlg.querySelector('.strip')?.scrollLeft || 0;
-    dlg.innerHTML = `<header><div class="who">${shirt(c)}<div><h2>${esc(p.name)}</h2><span class="sm">${p.num ? `${p.num} · ` : ''}${{ GK: 'Goalkeeper', DEF: 'Defender', MID: 'Midfielder', FWD: 'Forward' }[p.pos]} · ${esc(c.name)}</span></div>${badge(p)}<button class="xx" data-close aria-label="Close">✕</button></div>
+    dlg.innerHTML = `<header><div class="who">${shirt(c)}<div><h2>${esc(p.name)}</h2>${isTop(p) ? `<span class="motmlabel">★ ${topName()}</span>` : ''}<span class="sm">${p.num ? `${p.num} · ` : ''}${{ GK: 'Goalkeeper', DEF: 'Defender', MID: 'Midfielder', FWD: 'Forward' }[p.pos]} · ${esc(c.name)}</span></div>${badge(p)}<button class="xx" data-close aria-label="Close">✕</button></div>
       <div class="row2"><a class="btn" href="/player/${p.id}">View profile</a><button class="btn ${versus ? 'main' : ''}" data-vs aria-pressed="${!!versus}">Compare</button></div></header>
       <div class="bd" tabindex="0">${body}</div>
-      <div class="strip" aria-label="Other players">${strip.map((x) => `<button data-p="${x.id}" ${x.id === p.id ? 'aria-current="true"' : ''}><span class="vb"><i class="${x.rating ? rateCls(x.rating.total) : 'r1'}" style="height:${x.rating ? (x.rating.total - 2) * 12.5 : 20}%;"></i></span><b>${x.rating ? x.rating.total.toFixed(1) : x.pos}</b><span style="border-color:${color(club(x.club).color)}">${esc(short(x.name))}</span></button>`).join('')}</div>`;
+      <div class="strip" aria-label="Other players">${strip.map((x) => `<button data-p="${x.id}" ${x.id === p.id ? 'aria-current="true"' : ''}><span class="vb"><i class="${x.rating ? rateCls(x.rating.total) : 'r1'}" style="height:${x.rating ? (x.rating.total - 2) * 12.5 : 20}%;"></i></span><b>${x.rating ? x.rating.total.toFixed(1) : x.pos}${isTop(x) ? ' <span class="motm" aria-hidden="true">★</span>' : ''}</b><span style="border-color:${color(club(x.club).color)}">${esc(short(x.name))}</span></button>`).join('')}</div>`;
     dlg.querySelector('.strip').scrollLeft = at;
     if (!dlg.open) dlg.showModal();
     dlg.querySelector('.strip [aria-current]').scrollIntoView({ block: 'nearest', inline: 'center' });

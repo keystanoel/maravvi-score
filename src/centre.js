@@ -167,7 +167,11 @@ async function centre(id, { lite = false } = {}) {
   }
   if (m.finished && !lite) S.record({ match: m, players }).catch((e) => console.error('[ratings]', e.message));
   const out = all.filter((p) => ['i', 's', 'u', 'd'].includes(p.status)).map((p) => ({ id: p.id, name: p.name, pos: p.pos, club: p.club, status: p.status, reason: p.reason, chance: p.chance }));
-  return { match: m, simulated, players, lineups, events: events.sort((a, b) => a.min - b.min || (a.extra || 0) - (b.extra || 0)), half: told.half, commentary: told.list, stats, momentum, absent: m.finished ? [] : out, scorers, media: news };
+  // Top-rated player: a star during the match, man of the match at full time.
+  // Level ratings go to more goals, then assists, then minutes played.
+  const top = players.filter((p) => p.rating).sort((a, b) => b.rating.total - a.rating.total || b.goals - a.goals || b.assists - a.assists || b.minutes - a.minutes || a.name.localeCompare(b.name))[0];
+  const motm = top ? { id: top.id, final: !!m.finished } : null;
+  return { match: m, motm, simulated, players, lineups, events: events.sort((a, b) => a.min - b.min || (a.extra || 0) - (b.extra || 0)), half: told.half, commentary: told.list, stats, momentum, absent: m.finished ? [] : out, scorers, media: news };
 }
 
 /* ---------- Player of the match ---------- */
