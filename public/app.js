@@ -1,6 +1,12 @@
 const $ = (q) => document.querySelector(q);
 const app = $('#app');
 const FANTASY = document.body.dataset.fantasy;
+// Share buttons on every table and line-up (share.js): a picture plus the link to this exact view
+window.shareConfig = {
+  brand: 'Maravvi Score', logo: '/img/icon-192.png', targets: [{ sel: '[data-shot]' }],
+  get background() { return getComputedStyle(document.body).backgroundColor; }, get color() { return getComputedStyle(document.body).color; },
+  note: () => (S.simulated ? 'Simulated season, not real results' : ''), toast: (m) => toast(m),
+};
 const TZ = 'Africa/Blantyre';
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const S = { clubs: {}, matches: [], table: [], tableHome: [], tableAway: [], simulated: false, loaded: false, offline: false };
@@ -83,8 +89,8 @@ const zoneOf = (r) => (!S.table.includes(r) ? '' : r.pos <= CAF_PLACES ? 'zcaf' 
 const ZONE_KEY = '<p class="zkey soft sm">🏆 1st: champions <span class="zk caf"></span>Top 3: CAF qualification <span class="zk rel"></span>Bottom 3: relegation</p>';
 function tableHtml(rows = S.table, full = true, mark = []) {
   const zoned = rows.some((r) => zoneOf(r));
-  return `<div class="card scroll"><table><thead><tr><th>#</th><th class="club">Club</th><th><abbr title="Played">P</abbr></th>${full ? '<th><abbr title="Won">W</abbr></th><th><abbr title="Drawn">D</abbr></th><th><abbr title="Lost">L</abbr></th><th class="wide">Goals</th>' : ''}<th><abbr title="Goal difference">GD</abbr></th><th>Pts</th>${full ? '<th class="wide">Form</th>' : ''}</tr></thead><tbody>
-  ${rows.map((r) => { const c = club(r.club); return `<tr class="${zoneOf(r)} ${r.live ? 'live' : ''} ${mark.length ? (mark.includes(c.id) ? 'pickd' : '') : follow.has(c.id) ? 'mine' : ''}"><td>${r.pos}</td><td class="club"><a href="/club/${c.id}">${shirt(c)}<span>${esc(c.name)}${title(r)}</span></a></td><td>${r.p}</td>${full ? `<td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td class="wide">${r.gf}:${r.ga}</td>` : ''}<td>${r.gd > 0 ? '+' : ''}${r.gd}</td><td class="pts">${r.pts}</td>${full ? `<td class="wide"><span class="form">${r.form.map((f) => `<i class="${f.r}">${f.r.toUpperCase()}</i>`).join('')}</span></td>` : ''}</tr>`; }).join('')}</tbody></table></div>${zoned ? ZONE_KEY : ''}`;
+  return `<div data-shot="table"><div class="card scroll"><table><thead><tr><th>#</th><th class="club">Club</th><th><abbr title="Played">P</abbr></th>${full ? '<th><abbr title="Won">W</abbr></th><th><abbr title="Drawn">D</abbr></th><th><abbr title="Lost">L</abbr></th><th class="wide">Goals</th>' : ''}<th><abbr title="Goal difference">GD</abbr></th><th>Pts</th>${full ? '<th class="wide">Form</th>' : ''}</tr></thead><tbody>
+  ${rows.map((r) => { const c = club(r.club); return `<tr class="${zoneOf(r)} ${r.live ? 'live' : ''} ${mark.length ? (mark.includes(c.id) ? 'pickd' : '') : follow.has(c.id) ? 'mine' : ''}"><td>${r.pos}</td><td class="club"><a href="/club/${c.id}">${shirt(c)}<span>${esc(c.name)}${title(r)}</span></a></td><td>${r.p}</td>${full ? `<td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td class="wide">${r.gf}:${r.ga}</td>` : ''}<td>${r.gd > 0 ? '+' : ''}${r.gd}</td><td class="pts">${r.pts}</td>${full ? `<td class="wide"><span class="form">${r.form.map((f) => `<i class="${f.r}">${f.r.toUpperCase()}</i>`).join('')}</span></td>` : ''}</tr>`; }).join('')}</tbody></table></div>${zoned ? ZONE_KEY : ''}</div>`;
 }
 const SIDES = [['table', 'All'], ['tableHome', 'Home'], ['tableAway', 'Away']];
 function tablePage(_, q) {
