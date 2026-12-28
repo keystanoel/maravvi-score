@@ -1,6 +1,5 @@
 <resources>
     <string name="app_name">Maravvi Score</string>
-    <string name="asset_statements" translatable="false">[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://score.maravvi.com\"}}]</string>
     <string name="cut_table">Table</string>
     <string name="cut_table_long">League table</string>
     <string name="cut_stats">Stats</string>
