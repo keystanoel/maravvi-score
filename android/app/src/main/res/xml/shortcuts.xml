@@ -1,0 +1,38 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="table"
+        android:enabled="true"
+        android:icon="@drawable/ic_cut_table"
+        android:shortcutShortLabel="@string/cut_table"
+        android:shortcutLongLabel="@string/cut_table_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.maravvi.score"
+            android:targetClass="com.google.androidbrowserhelper.trusted.ShortcutTrampolineActivity"
+            android:data="https://score.maravvi.com/table" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="stats"
+        android:enabled="true"
+        android:icon="@drawable/ic_cut_stats"
+        android:shortcutShortLabel="@string/cut_stats"
+        android:shortcutLongLabel="@string/cut_stats_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.maravvi.score"
+            android:targetClass="com.google.androidbrowserhelper.trusted.ShortcutTrampolineActivity"
+            android:data="https://score.maravvi.com/stats" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="alerts"
+        android:enabled="true"
+        android:icon="@drawable/ic_cut_alerts"
+        android:shortcutShortLabel="@string/cut_alerts"
+        android:shortcutLongLabel="@string/cut_alerts_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.maravvi.score"
+            android:targetClass="com.google.androidbrowserhelper.trusted.ShortcutTrampolineActivity"
+            android:data="https://score.maravvi.com/alerts" />
+    </shortcut>
+</shortcuts>

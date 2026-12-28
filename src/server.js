@@ -41,6 +41,15 @@ function shared(key, ms, fn) {
 }
 const json = (res, data) => (data ? res.set('Cache-Control', 'no-cache').json(data) : res.status(404).json({ error: 'Not found.' }));
 
+// Tells Android that the com.maravvi.score app belongs to this site, so it opens full screen and shared links open in it.
+// Google Play signs the app again with its own key: add that key's SHA-256 fingerprint in ANDROID_CERT_SHA256 (comma-separated).
+const ANDROID_CERTS = ['63:E1:E5:AC:14:EF:8E:D6:A0:37:88:A9:B4:8C:60:71:19:7F:94:47:2A:CF:C7:01:7E:7A:FE:B6:17:85:5A:A1',
+  ...(process.env.ANDROID_CERT_SHA256 || '').split(',').map((x) => x.trim().toUpperCase()).filter((x) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(x))];
+app.get('/.well-known/assetlinks.json', (req, res) => res.json([{
+  relation: ['delegate_permission/common.handle_all_urls'],
+  target: { namespace: 'android_app', package_name: 'com.maravvi.score', sha256_cert_fingerprints: ANDROID_CERTS },
+}]));
+
 app.get('/healthz', wrap(async (req, res) => { await query('SELECT 1'); res.json({ ok: true }); }));
 app.get('/api/home', wrap(async (req, res) => json(res, await shared('home', 3000, D.home))));
 app.get('/api/stats', wrap(async (req, res) => json(res, await shared('stats', 15000, D.stats))));
