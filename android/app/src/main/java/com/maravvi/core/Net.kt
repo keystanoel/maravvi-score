@@ -51,6 +51,9 @@ object Net {
     /** Added to every request, for example to show that the person is using the app. */
     var headers: () -> Map<String, String> = { emptyMap() }
 
+    /** Told about every answer that is an error, for example when the person was signed out. */
+    var onError: (ApiError) -> Unit = {}
+
     fun init(ctx: Context, server: String) {
         if (::client.isInitialized) return
         base = server.trimEnd('/')
@@ -95,7 +98,10 @@ object Net {
     }
 
     /** Forget everything saved for the person who was signed in. */
-    fun forget() { Jar.clear(); Memo.clear(); dir.listFiles()?.forEach { it.delete() } }
+    fun forget() { Jar.clear(); forgetPages() }
+
+    /** Forget the saved pages only. */
+    fun forgetPages() { Memo.clear(); dir.listFiles()?.forEach { it.delete() } }
 
     private fun call(method: String, path: String, body: String?): String {
         val b = Request.Builder().url("$base/api$path").header("Accept", "application/json")
@@ -108,7 +114,7 @@ object Net {
         }
         if (code !in 200..299) {
             val o = runCatching { AppJson.parseToJsonElement(text) as? JsonObject }.getOrNull()
-            throw ApiError((o?.get("error") as? JsonPrimitive)?.contentOrNull ?: "The server could not answer. Try again in a moment.", code, o)
+            throw ApiError((o?.get("error") as? JsonPrimitive)?.contentOrNull ?: "The server could not answer. Try again in a moment.", code, o).also(onError)
         }
         return text
     }
@@ -165,7 +171,7 @@ fun <T : Any> rememberRes(path: String, ser: KSerializer<T>, tick: Any? = 0): Re
             throw e
         } catch (e: Exception) {
             res.error = e as? ApiError ?: ApiError("This page could not be read. Update the app or try again.", -1)
-            res.saved = res.data != null
+            res.saved = res.data != null && (res.error!!.status == 0 || res.error!!.status >= 500)
         }
         res.busy = false
     }

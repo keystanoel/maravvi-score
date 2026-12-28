@@ -364,7 +364,7 @@ fun YellowCard(on: Boolean = true) = Box(Modifier.size(9.dp, 13.dp).clip(Rounded
 
 /* ---------- Sharing and other apps ---------- */
 
-fun toast(ctx: Context, text: String) = Toast.makeText(ctx, text, Toast.LENGTH_LONG).show()
+fun toast(ctx: Context, text: String) { android.os.Handler(android.os.Looper.getMainLooper()).post { Toast.makeText(ctx.applicationContext, text, Toast.LENGTH_LONG).show() } }
 
 fun shareText(ctx: Context, text: String) = ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
 
