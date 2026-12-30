@@ -300,6 +300,7 @@ fun AlertsPage() {
                 }
                 if (on) Btn("Turn off alerts", Modifier.weight(1f)) { Alerts.turnOff(ctx); on = false; toast(ctx, "Alerts are off.") }
             }
+            LinkText("Privacy notice", Modifier.padding(top = 8.dp)) { openLink(ctx, "$SITE/privacy") }
         }
     }
 }
