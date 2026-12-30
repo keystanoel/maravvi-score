@@ -139,11 +139,11 @@ private fun Days(keys: List<LocalDate>, pick: LocalDate, now: LocalDate, onPick:
 fun LeagueTable(h: Home, rows: List<TableRow>, full: Boolean = true, mark: Set<Int> = emptySet()) {
     val n = nav; val zoned = rows.any { r -> h.table.any { it === r } }
     val picked = pal.home.copy(alpha = .15f); val live = pal.tint; val mine = pal.main.copy(alpha = .10f)
-    val cols = if (full) listOf(Col("#", 26.dp), Col("Club", 0.dp, true), Col("P", 26.dp), Col("W", 26.dp), Col("D", 26.dp), Col("L", 26.dp), Col("GD", 34.dp), Col("Pts", 34.dp), Col("Goals", 52.dp), Col("Form", 122.dp))
+    val cols = if (full) listOf(Col("#", 24.dp), Col("Club", 0.dp, true), Col("P", 23.dp), Col("W", 23.dp), Col("D", 23.dp), Col("L", 23.dp), Col("GD", 33.dp), Col("Pts", 34.dp), Col("Goals", 52.dp), Col("Form", 122.dp))
         else listOf(Col("#", 26.dp), Col("Club", 0.dp, true), Col("P", 28.dp), Col("GD", 36.dp), Col("Pts", 36.dp))
     val caf = pal.win; val rel = pal.loss
     Box1 {
-        Grid(cols, rows.size, 1, 142.dp, onRow = { n.go("club/${rows[it].club}") },
+        Grid(cols, rows.size, 1, 126.dp, onRow = { n.go("club/${rows[it].club}") },
             rowColor = { val r = rows[it]; if (r.club in mark) picked else if (r.live) live else if (mark.isEmpty() && r.club in Mine.clubs) mine else Color.Transparent },
             edge = { val r = rows[it]; if (!zoned) Color.Transparent else if (r.pos <= 3) caf else if (r.pos > h.table.size - 3) rel else Color.Transparent }) { i, c ->
             val r = rows[i]
