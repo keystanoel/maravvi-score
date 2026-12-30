@@ -114,6 +114,7 @@ app.get('/club/:id', wrap(async (req, res) => {
   const c = (await shared('home', 3000, D.home)).clubs.find((x) => x.id === id(req.params.id));
   html(res, c && { path: `/club/${c.id}`, title: `${c.name} — scores, fixtures and squad`, desc: `Follow ${c.name} live on Maravvi Score.` }, c ? 200 : 404);
 }));
+app.get('/privacy', (req, res) => res.set('Cache-Control', 'no-cache').sendFile(path.join(PUB, 'privacy.html')));
 app.get('/index.html', (req, res) => res.redirect('/'));
 app.use(express.static(PUB, { index: false, setHeaders: (res, f) => {
   res.set('Cache-Control', /sw\.js$|manifest\.json$/.test(f) ? 'no-cache' : /\.(js|css|woff2)$/.test(f) ? 'public, max-age=31536000, immutable' : 'public, max-age=86400');
