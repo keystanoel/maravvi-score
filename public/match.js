@@ -166,17 +166,33 @@ export default function setup(ctx) {
 
   /* ---------- Page ---------- */
   const BODY = { details, commentary, lineups, stats, standings, h2h, media };
+  function board(m, h, a) {
+    const scorers = (side) => { const g = {}; cur.events.filter((e) => e.side === side && ['goal', 'pen', 'own'].includes(e.kind)).forEach((e) => { const n = e.kind === 'own' ? (e.pid ? `${short(P(e.pid)?.name || '')} (og)` : 'Own goal') : short(P(e.pid)?.name || e.name || 'Goal'); (g[n] ||= []).push(`${min(e)}${e.kind === 'pen' ? ' (pen)' : ''}`); }); return Object.entries(g).map(([n, t]) => `${esc(n)} ${t.join(', ')}`).join('<br>'); };
+    return `<section class="board ${isLive(m) ? 'is-live' : ''}" data-m="${m.id}"><h1 class="skip">${esc(h.name)} v ${esc(a.name)}</h1><div class="meta">Gameweek ${m.gw} · ${fmt(m.kickoff, { weekday: 'short', day: 'numeric', month: 'short' })}, ${time(m.kickoff)}${m.venue ? `<br>${esc(m.venue)}` : ''}</div>
+      <div class="row"><a href="/club/${h.id}">${shirt(h)}${esc(h.name)}</a><div class="mid">${shown(m) ? tiles(m) : `<span class="ko">${time(m.kickoff)}</span>`}<span class="st">${stateText(m)}</span></div><a href="/club/${a.id}">${shirt(a)}${esc(a.name)}</a></div>
+      ${cur.events.some((e) => ['goal', 'pen', 'own'].includes(e.kind)) ? `<div class="sc"><span>${scorers('home')}</span><span aria-hidden="true">⚽</span><span>${scorers('away')}</span></div>` : ''}</section>`;
+  }
+  /** The match in pictures: the score, then whatever is known of it. */
+  function pics() {
+    const m = cur.match, h = club(m.home), a = club(m.away), two = S.table.filter((r) => r.club === m.home || r.club === m.away), l = cur.lineups;
+    const met = S.matches.filter((x) => x.id !== m.id && x.finished && x.hs != null && [x.home, x.away].includes(m.home) && [x.home, x.away].includes(m.away));
+    const best = m.started ? cur.players.filter((p) => p.minutes > 0 && p.rating?.total != null).sort((x, y) => y.rating.total - x.rating.total).slice(0, 10) : [];
+    return { title: `${h.name} v ${a.name}`, link: `/match/${m.id}`, items: [
+      { sub: shown(m) ? '' : 'Coming up', html: `<div>${board(m, h, a)}<div style="height:12px"></div>${two.length === 2 ? tableHtml(two, false) : ''}</div>` },
+      m.started && cur.events.length && { sub: 'Match events', html: `<div class="card">${cur.events.map(eventRow).join('')}</div>`, rows: '.ev' },
+      l.home?.rows.length && l.away?.rows.length && { sub: l.home.expected ? 'Expected line-ups' : 'Line-ups', html: pitch(m) },
+      cur.stats.length && { sub: 'Statistics', html: stats(m), rows: '.sp' },
+      best.length && { sub: 'Best ratings', html: `<div class="card">${best.map((p) => `<div class="pl">${shirt(club(p.club))}<span class="n"><b>${esc(p.name)}</b><br><span class="soft sm">${esc(club(p.club).name)}</span></span>${badge(p)}</div>`).join('')}</div>` },
+      met.length && { sub: 'Earlier this season', html: list(met, { date: true }), rows: '.m' }].filter(Boolean) };
+  }
   async function page([id], q) {
     id = Number(id);
     if (!keep || !cur || cur.match.id !== id) { [cur, poll] = await Promise.all([api(`/match/${id}`), api(`/poll/${id}`).catch(() => null)]); if (open && !P(open)) close(); }
     keep = false;
     const m = Object.assign(cur.match, S.matches.find((x) => x.id === id) || {}), h = club(m.home), a = club(m.away), tab = BODY[q.get('tab')] ? q.get('tab') : 'details';
-    const scorers = (side) => { const g = {}; cur.events.filter((e) => e.side === side && ['goal', 'pen', 'own'].includes(e.kind)).forEach((e) => { const n = e.kind === 'own' ? (e.pid ? `${short(P(e.pid)?.name || '')} (og)` : 'Own goal') : short(P(e.pid)?.name || e.name || 'Goal'); (g[n] ||= []).push(`${min(e)}${e.kind === 'pen' ? ' (pen)' : ''}`); }); return Object.entries(g).map(([n, t]) => `${esc(n)} ${t.join(', ')}`).join('<br>'); };
     const text = shown(m) ? `${h.name} ${m.hs ?? 0}–${m.as ?? 0} ${a.name} (${stateText(m)})` : `${h.name} v ${a.name}, ${fmt(m.kickoff, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
-    return `<section class="board ${isLive(m) ? 'is-live' : ''}" data-m="${m.id}"><h1 class="skip">${esc(h.name)} v ${esc(a.name)}</h1><div class="meta">Gameweek ${m.gw} · ${fmt(m.kickoff, { weekday: 'short', day: 'numeric', month: 'short' })}, ${time(m.kickoff)}${m.venue ? `<br>${esc(m.venue)}` : ''}</div>
-      <div class="row"><a href="/club/${h.id}">${shirt(h)}${esc(h.name)}</a><div class="mid">${shown(m) ? tiles(m) : `<span class="ko">${time(m.kickoff)}</span>`}<span class="st">${stateText(m)}</span></div><a href="/club/${a.id}">${shirt(a)}${esc(a.name)}</a></div>
-      ${cur.events.some((e) => ['goal', 'pen', 'own'].includes(e.kind)) ? `<div class="sc"><span>${scorers('home')}</span><span aria-hidden="true">⚽</span><span>${scorers('away')}</span></div>` : ''}</section>
-      <div class="acts"><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`${S.simulated ? 'Simulated match: ' : ''}${text}\n${location.origin}/match/${m.id}`)}">Share on WhatsApp</a>${m.finished ? '' : '<a class="btn main" href="/alerts">Get match alerts</a>'}</div>
+    return `${board(m, h, a)}
+      <div class="acts"><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`${S.simulated ? 'Simulated match: ' : ''}${text}\n${location.origin}/match/${m.id}`)}">Share on WhatsApp</a>${m.finished ? '' : '<a class="btn main" href="/alerts">Get match alerts</a>'}${ctx.shareBtn('match', 'Share pictures')}</div>
       <nav class="tabs" aria-label="Match sections">${TABS.map(([k, n]) => `<button data-mtab="${k}" ${k === tab ? 'aria-current="page"' : ''}>${n}</button>`).join('')}</nav>${BODY[tab](m)}`;
   }
   function after() { const b = document.querySelector('.tabs [aria-current]'); if (b) b.parentElement.scrollLeft = b.offsetLeft - b.parentElement.offsetLeft - b.parentElement.clientWidth / 2 + b.offsetWidth / 2; }
@@ -243,5 +259,5 @@ export default function setup(ctx) {
   });
   // Show the result the moment voting closes
   setInterval(() => { if (document.hidden || !poll?.closes || poll.state !== 'open' || !location.pathname.startsWith('/match/') || new Date(poll.closes) > Date.now() - 2000 || document.activeElement?.id === 'pick') return; poll = { ...poll, state: 'wait' }; render(); }, 5000);
-  return { page, after, close, refresh: () => { if (open && P(open)) panel(); } };
+  return { page, pics, after, close, refresh: () => { if (open && P(open)) panel(); } };
 }

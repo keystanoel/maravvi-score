@@ -1,17 +1,19 @@
 const $ = (q) => document.querySelector(q);
 const app = $('#app');
 const FANTASY = document.body.dataset.fantasy;
-// Share buttons on every table and line-up (share.js): a picture plus the link to this exact view
+// Share buttons (share.js): pictures plus the link to this exact view
 window.shareConfig = {
-  brand: 'Maravvi Score', logo: '/img/icon-192.png', targets: [{ sel: '[data-shot]' }],
+  brand: 'Maravvi Score', site: 'score.maravvi.com', font: 'Barlow, "Arial Narrow", system-ui, sans-serif', targets: [{ sel: '[data-shot]' }],
+  line: () => LEAGUES[S.league].name, simulated: () => S.simulated, toast: (m) => toast(m),
+  // Club logos come through this site, because a browser may not copy another site's picture into ours
+  image: (src) => { const f = /^https:\/\/crests\.football-data\.org\/([\w-]+\.(?:png|svg))$/.exec(src); return f && `/crest/${f[1]}`; },
   get background() { return getComputedStyle(document.body).backgroundColor; }, get color() { return getComputedStyle(document.body).color; },
-  note: () => (S.simulated ? 'Simulated season, not real results' : ''), toast: (m) => toast(m),
 };
 const TZ = 'Africa/Blantyre';
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Two leagues, one set of pages: S holds the league on the screen, LG what the server sent for each.
 // Premier League ids start at a billion, so an id alone says which league it belongs to.
-const LEAGUES = { mw: { name: 'FDH Bank Premiership', chip: 'FDH Premiership League', top: 3, topName: 'CAF qualification' }, pl: { name: 'English Premier League', chip: 'Premier League', top: 4, topName: 'Champions League' } };
+const LEAGUES = { mw: { name: 'FDH Premiership', chip: 'FDH Premiership', top: 3, topName: 'CAF qualification' }, pl: { name: 'English Premier League', chip: 'Premier League', top: 4, topName: 'Champions League' } };
 const LG = {}, isPl = (id) => Number(id) >= 1e9;
 const S = { league: 'mw', clubs: {}, matches: [], table: [], tableHome: [], tableAway: [], simulated: false, loaded: false, offline: false };
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window */ } } };
@@ -84,6 +86,19 @@ function leagueBar() {
   return `<div class="chips lgs" role="group" aria-label="League">${Object.entries(LEAGUES).map(([k, l]) => { const n = LG[k] ? LG[k].matches.filter(isLive).length : 0; return `<button data-lg="${k}" aria-pressed="${k === S.league}">${l.chip}${n ? ` <span class="ln">${n} live</span>` : ''}</button>`; }).join('')}</div>`;
 }
 
+/* ---------- Pictures to share ---------- */
+const shareBtn = (what, label) => window.shareButton?.(label, `data-pics="${what}"`) || '';
+const shareRow = (...b) => `<div class="share-row">${b.join('')}</div>`;
+const q = () => (S.league === 'pl' ? 'league=pl' : '');
+const PICS = {
+  day: (k) => { const ms = byDay()[k]; return { title: fmt(`${k}T10:00:00Z`, { weekday: 'long', day: 'numeric', month: 'long' }), link: `/?day=${k}&${q()}`, items: [{ html: list(ms), rows: '.m', sub: `Gameweek ${[...new Set(ms.map((m) => m.gw))].join(', ')}` }] }; },
+  gw: (n) => {
+    const ms = S.matches.filter((m) => m.gw === Number(n)), day = (m) => fmt(m.kickoff, { day: 'numeric', month: 'short' }), [a, b] = [day(ms[0]), day(ms.at(-1))];
+    return { title: `Gameweek ${n}`, link: `/?day=${dayKey(ms[0].kickoff)}&${q()}`, items: [{ html: list(ms, { date: true }), rows: '.m', sub: a === b ? a : `${a} – ${b}` }] };
+  },
+  club: (id) => clubPics(Number(id)), plplayer: (id) => plPlayerPics(Number(id)), player: () => profile.pics(), match: () => match.pics(),
+};
+
 /* ---------- Pages ---------- */
 const byDay = () => { const d = {}; S.matches.forEach((m) => (d[dayKey(m.kickoff)] ||= []).push(m)); return d; };
 function matchesPage(_, q) {
@@ -93,11 +108,13 @@ function matchesPage(_, q) {
   const pick = days[q.get('day')] ? q.get('day') : days[today] ? today : keys.find((k) => k > today) || keys.at(-1);
   const mine = (m) => follow.has(m.home) || follow.has(m.away);
   const today_ = days[pick], live = S.matches.filter(isLive).filter((m) => dayKey(m.kickoff) !== pick);
+  const gws = [...new Set(today_.map((m) => m.gw))];
   const fav = today_.filter(mine), rest = today_.filter((m) => !mine(m));
   const order = (a) => [...a].sort((x, y) => isLive(y) - isLive(x));
   return `<h1 class="skip">Matches</h1>${leagueBar()}<nav class="days" aria-label="Matchdays">${keys.map((k) => `<a href="/?day=${k}${S.league === 'pl' ? '&league=pl' : ''}" ${k === pick ? 'aria-current="date"' : ''}>${k === today ? 'Today' : fmt(`${k}T10:00:00Z`, { weekday: 'short' })}<b>${fmt(`${k}T10:00:00Z`, { day: 'numeric', month: 'short' })}</b></a>`).join('')}</nav>
     ${live.length ? `<div class="head"><h2>Live now</h2></div>${list(live)}` : ''}
-    <div class="head"><h2>${longDay(pick)}</h2><span class="soft sm">Gameweek ${[...new Set(today_.map((m) => m.gw))].join(', ')}</span></div>
+    <div class="head"><h2>${longDay(pick)}</h2><span class="soft sm">Gameweek ${gws.join(', ')}</span></div>
+    ${shareRow(shareBtn(`day:${pick}`, 'Share day'), ...gws.map((g) => shareBtn(`gw:${g}`, `Share gameweek ${g}`)))}
     ${fav.length && rest.length ? `<h3 class="soft" style="margin-bottom:8px">Your clubs</h3>${list(order(fav))}<h3 class="soft" style="margin-bottom:8px">Other matches</h3>${list(order(rest))}` : list(order(today_))}`;
 }
 
@@ -111,7 +128,7 @@ const zoneOf = (r) => (!S.table.includes(r) ? '' : r.pos <= LEAGUES[S.league].to
 const zoneKey = () => `<p class="zkey soft sm">🏆 1st: champions <span class="zk caf"></span>Top ${LEAGUES[S.league].top}: ${LEAGUES[S.league].topName} <span class="zk rel"></span>Bottom 3: relegation</p>`;
 function tableHtml(rows = S.table, full = true, mark = []) {
   const zoned = rows.some((r) => zoneOf(r));
-  return `<div data-shot="table" data-shot-rows="tr:has(td)"><div class="card scroll"><table><thead><tr><th>#</th><th class="club">Club</th><th><abbr title="Played">P</abbr></th>${full ? '<th><abbr title="Won">W</abbr></th><th><abbr title="Drawn">D</abbr></th><th><abbr title="Lost">L</abbr></th><th class="wide">Goals</th>' : ''}<th><abbr title="Goal difference">GD</abbr></th><th>Pts</th>${full ? '<th class="wide">Form</th>' : ''}</tr></thead><tbody>
+  return `<div data-shot="table" data-shot-title="League table${rows === S.tableHome ? ', home' : rows === S.tableAway ? ', away' : ''}" data-shot-sub="${fmt(new Date(), { day: 'numeric', month: 'long', year: 'numeric' })}" data-shot-rows="tr:has(td)"><div class="card scroll"><table><thead><tr><th>#</th><th class="club">Club</th><th><abbr title="Played">P</abbr></th>${full ? '<th><abbr title="Won">W</abbr></th><th><abbr title="Drawn">D</abbr></th><th><abbr title="Lost">L</abbr></th><th class="wide">Goals</th>' : ''}<th><abbr title="Goal difference">GD</abbr></th><th>Pts</th>${full ? '<th class="wide">Form</th>' : ''}</tr></thead><tbody>
   ${rows.map((r) => { const c = club(r.club); return `<tr class="${zoneOf(r)} ${r.live ? 'live' : ''} ${mark.length ? (mark.includes(c.id) ? 'pickd' : '') : follow.has(c.id) ? 'mine' : ''}"><td>${r.pos}</td><td class="club"><a href="/club/${c.id}">${shirt(c)}<span>${esc(c.name)}${title(r)}</span></a></td><td>${r.p}</td>${full ? `<td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td class="wide">${r.gf}:${r.ga}</td>` : ''}<td>${r.gd > 0 ? '+' : ''}${r.gd}</td><td class="pts">${r.pts}</td>${full ? `<td class="wide"><span class="form">${r.form.map((f) => `<i class="${f.r}">${f.r.toUpperCase()}</i>`).join('')}</span></td>` : ''}</tr>`; }).join('')}</tbody></table></div>${zoned ? zoneKey() : ''}</div>`;
 }
 const SIDES = [['table', 'All'], ['tableHome', 'Home'], ['tableAway', 'Away']];
@@ -125,7 +142,7 @@ function tablePage(_, q) {
 let match;
 async function matchPage(args, q) {
   if (!match) window.loading?.start();
-  try { match ||= (await import(`./match.js${new URL(import.meta.url).search}`)).default({ S, esc, shirt, club, api, fmt, time, tiles, shown, isLive, stateText, note, list, tableHtml, toast, render, color, fantasy: FANTASY }); } finally { window.loading?.stop(); }
+  try { match ||= (await import(`./match.js${new URL(import.meta.url).search}`)).default({ S, esc, shirt, club, api, fmt, time, tiles, shown, isLive, stateText, note, list, tableHtml, toast, render, color, fantasy: FANTASY, shareBtn }); } finally { window.loading?.stop(); }
   return match.page(args, q);
 }
 
@@ -138,7 +155,7 @@ async function statsPage(_, q) {
   const all = got.filter((p) => p[k] > 0 && (k !== 'clean_sheets' || ['GK', 'DEF'].includes(p.pos))).sort((a, b) => b[k] - a[k] || a.minutes - b.minutes || a.name.localeCompare(b.name)).slice(0, 25);
   let rank = 0;
   return `<h1 style="margin-bottom:14px">Player stats</h1>${leagueBar()}<div class="chips" role="group" aria-label="Statistic">${boards.map(([id, [n]]) => `<button data-by="${id}" aria-pressed="${id === k}">${n}</button>`).join('')}</div>
-  ${all.length ? `<div class="card" data-shot="stats" data-shot-rows=".pl" data-shot-title="Player stats · ${esc(BOARDS[k][0])}">${all.map((p, i) => { if (!i || all[i - 1][k] !== p[k]) rank = i + 1; return `<a class="pl" href="/player/${p.id}"><span class="pos">${rank}</span>${shirt(club(p.club))}<span class="n"><b>${esc(p.name)}</b><br><span class="soft sm">${esc(club(p.club).name)} · ${p.apps} match${p.apps === 1 ? '' : 'es'}</span></span><span class="v">${p[k]}</span></a>`; }).join('')}</div>` : note(`No ${BOARDS[k][1]} recorded`, 'This list fills in as match details arrive.')}`;
+  ${all.length ? `<div class="card" data-shot="stats" data-shot-rows=".pl" data-shot-title="${esc(BOARDS[k][0])}" data-shot-sub="Top players">${all.map((p, i) => { if (!i || all[i - 1][k] !== p[k]) rank = i + 1; return `<a class="pl" href="/player/${p.id}"><span class="pos">${rank}</span>${shirt(club(p.club))}<span class="n"><b>${esc(p.name)}</b><br><span class="soft sm">${esc(club(p.club).name)} · ${p.apps} match${p.apps === 1 ? '' : 'es'}</span></span><span class="v">${p[k]}</span></a>`; }).join('')}</div>` : note(`No ${BOARDS[k][1]} recorded`, 'This list fills in as match details arrive.')}`;
 }
 
 function clubsPage() {
@@ -146,20 +163,34 @@ function clubsPage() {
   if (!cs.length) return `<h1 style="margin-bottom:14px">Clubs</h1>${leagueBar()}${NONE}`;
   return `<h1>Clubs</h1><p class="soft" style="margin:4px 0 14px">Star your clubs to see their matches first.</p>${leagueBar()}<div class="card">${cs.map((c) => `<div class="clubrow"><a href="/club/${c.id}">${shirt(c)}${esc(c.name)}</a>${star(c)}</div>`).join('')}</div>`;
 }
+const squadRows = (squad) => `<div class="card">${squad.map((p) => `<${isPl(p.id) ? 'div' : 'a'} class="pl" ${isPl(p.id) ? '' : `href="/player/${p.id}"`}><span class="pos">${p.pos}</span><span class="n">${esc(p.name)}</span><span class="soft sm">${p.apps} match${p.apps === 1 ? '' : 'es'}, ${p.goals} goal${p.goals === 1 ? '' : 's'}</span></${isPl(p.id) ? 'div' : 'a'}>`).join('')}</div>`;
+const clubNums = (t) => (t ? `<div class="card nums"><div><b>${t.pos}</b>Position</div><div><b>${t.pts}</b>Points</div><div><b>${t.w}-${t.d}-${t.l}</b>Won-drawn-lost</div><div><b>${t.gf}:${t.ga}</b>Goals</div></div>` : '');
+const clubMatches = (id) => { const ms = S.matches.filter((m) => m.home === id || m.away === id); return { now: ms.filter(isLive), next: ms.filter((m) => !m.finished && !isLive(m) && !['CANC', 'ABD'].includes(m.status)).slice(0, 5), done: ms.filter((m) => m.finished).reverse().slice(0, 10) }; };
+async function clubPics(id) {
+  const c = S.clubs[id], squad = await api(`/squad/${id}`), { now, next, done } = clubMatches(id), soon = [...now, ...next], t = S.table.find((r) => r.club === id);
+  return { title: c.name, link: `/club/${id}`, items: [
+    { sub: 'This season', html: `<div><div class="title">${shirt(c)}<div><h1>${esc(c.name)}</h1></div></div>${clubNums(t)}${soon.length ? `<div class="head"><h2>Next matches</h2></div>${list(soon, { date: true })}` : ''}</div>` },
+    done.length && { sub: 'Latest results', html: list(done, { date: true }), rows: '.m' }, squad.length && { sub: 'Squad', html: squadRows(squad), rows: '.pl' }].filter(Boolean) };
+}
 async function clubPage([id]) {
   const c = S.clubs[id]; if (!c) return missing();
   const squad = await api(`/squad/${c.id}`);
-  const ms = S.matches.filter((m) => m.home === c.id || m.away === c.id), t = S.table.find((r) => r.club === c.id);
-  const now = ms.filter(isLive), next = ms.filter((m) => !m.finished && !isLive(m) && !['CANC', 'ABD'].includes(m.status)).slice(0, 5), done = ms.filter((m) => m.finished).reverse();
+  const { now, next, done } = clubMatches(c.id), t = S.table.find((r) => r.club === c.id);
   return `<div class="title">${shirt(c)}<div><h1>${esc(c.name)}</h1></div>${star(c)}</div>
-    ${t ? `<div class="card nums"><div><b>${t.pos}</b>Position</div><div><b>${t.pts}</b>Points</div><div><b>${t.w}-${t.d}-${t.l}</b>Won-drawn-lost</div><div><b>${t.gf}:${t.ga}</b>Goals</div></div>` : ''}
+    ${clubNums(t)}${shareRow(shareBtn(`club:${c.id}`, 'Share club'))}
     ${now.length ? `<div class="head"><h2>Playing now</h2></div>${list(now)}` : ''}
     ${next.length ? `<div class="head"><h2>Next matches</h2></div>${list(next, { date: true })}` : ''}
-    ${done.length ? `<div class="head"><h2>Results</h2></div>${list(done.slice(0, 10), { date: true })}` : ''}
-    <div class="head"><h2>Squad</h2></div>${squad.length ? `<div class="card">${squad.map((p) => `<${isPl(p.id) ? 'div' : 'a'} class="pl" ${isPl(p.id) ? '' : `href="/player/${p.id}"`}><span class="pos">${p.pos}</span><span class="n">${esc(p.name)}</span><span class="soft sm">${p.apps} match${p.apps === 1 ? '' : 'es'}, ${p.goals} goal${p.goals === 1 ? '' : 's'}</span></${isPl(p.id) ? 'div' : 'a'}>`).join('')}</div>` : note('Squad not available', 'Players appear once the feed sends this club’s squad.')}`;
+    ${done.length ? `<div class="head"><h2>Results</h2></div>${list(done, { date: true })}` : ''}
+    <div class="head"><h2>Squad</h2></div>${squad.length ? squadRows(squad) : note('Squad not available', 'Players appear once the feed sends this club’s squad.')}`;
 }
 let profile;
 /** A Premier League player: the season figures the data service sends, and the club's matches. */
+async function plPlayerPics(id) {
+  const box = document.createElement('div'); box.innerHTML = await plPlayerPage(id);
+  const p = box.querySelector('h1').textContent, heads = [...box.querySelectorAll(':scope > .head')], after = (h) => h.nextElementSibling.outerHTML;
+  return { title: p, link: `/player/${id}`, items: [{ sub: 'This season', html: `<div>${box.querySelector('.title').outerHTML}${heads.slice(0, 2).map(after).join('')}</div>` },
+    heads.length > 2 && { sub: 'Club matches', html: `<div>${heads.slice(2).map((h) => h.outerHTML + after(h)).join('')}</div>` }].filter(Boolean) };
+}
 async function plPlayerPage(id) {
   const all = await api('/pl/stats'), p = all.find((x) => x.id === id);
   if (!p) return `<h1 style="margin-bottom:14px">Player</h1>${note('No figures for this player', 'Premier League players appear here once they have scored this season.', '<a class="btn" href="/stats?league=pl">Player stats</a>')}`;
@@ -171,7 +202,7 @@ async function plPlayerPage(id) {
   const info = [['Team', `<a href="/club/${c.id}">${esc(c.name)}</a>`], ['Position', esc(p.role || POS[p.pos] || '')], ['Nationality', esc(p.nationality || '')],
     ['Date of birth', p.born ? `${fmt(`${p.born}T12:00:00Z`, { day: 'numeric', month: 'short', year: 'numeric' })} <span class="soft">(${age(p.born)})</span>` : ''], ['Shirt number', p.number], ['Place among scorers', place('goals')]].filter(([, v]) => v);
   const ms = S.matches.filter((m) => m.home === c.id || m.away === c.id), done = ms.filter((m) => m.finished).slice(-5).reverse(), next = ms.filter((m) => !m.finished && !['CANC', 'ABD'].includes(m.status)).slice(0, 3);
-  return `<div class="title">${shirt(c)}<div><h1>${esc(p.name)}</h1><span class="soft">${esc(c.name)}</span></div></div>
+  return `<div class="title">${shirt(c)}<div><h1>${esc(p.name)}</h1><span class="soft">${esc(c.name)}</span></div></div>${shareRow(shareBtn(`plplayer:${id}`, 'Share player'))}
     <div class="head"><h2>This season</h2><span class="soft sm">Premier League</span></div><div class="card nums three">${figures.map(([v, n]) => `<div><b>${v}</b>${n}</div>`).join('')}</div>
     <div class="head"><h2>About</h2></div><div class="card info">${info.map(([k, v]) => `<div><span class="soft sm">${k}</span><b>${v}</b></div>`).join('')}</div>
     ${next.length ? `<div class="head"><h2>${esc(c.name)}: next matches</h2></div>${list(next, { date: true })}` : ''}${done.length ? `<div class="head"><h2>${esc(c.name)}: last results</h2></div>${list(done, { date: true })}` : ''}`;
@@ -179,7 +210,7 @@ async function plPlayerPage(id) {
 async function playerPage(args, q) {
   if (isPl(Number(args[0]))) return plPlayerPage(Number(args[0]));
   if (!profile) window.loading?.start();
-  try { profile ||= (await import(`./player.js${new URL(import.meta.url).search}`)).default({ S, esc, shirt, club, api, fmt, note, render, color, fantasy: FANTASY }); } finally { window.loading?.stop(); }
+  try { profile ||= (await import(`./player.js${new URL(import.meta.url).search}`)).default({ S, esc, shirt, club, api, fmt, note, render, color, fantasy: FANTASY, shareBtn }); } finally { window.loading?.stop(); }
   return profile.page(args, q);
 }
 
@@ -205,7 +236,7 @@ async function alertsPage() {
   return `<h1>Match alerts</h1><p class="soft" style="margin:4px 0 16px">Get a notification when something happens, even with the app closed.</p>
     ${Notification.permission === 'denied' ? note('Notifications are blocked', 'Allow notifications for this site in your browser settings, then reload this page.') : ''}
     <form id="alerts"><div class="head"><h2>Tell me about</h2></div><div class="card">${Object.entries(KIND).map(([k, n]) => `<label class="check"><input type="checkbox" name="kind" value="${k}" ${kinds.includes(k) ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div>
-    <div class="head"><h2>For these clubs</h2></div>${pick('mw', 'all', all, two ? 'Every FDH Premiership League match' : 'Every match')}${two ? pick('pl', 'allPl', allPl, 'Every Premier League match') : ''}
+    <div class="head"><h2>For these clubs</h2></div>${pick('mw', 'all', all, two ? 'Every FDH Premiership match' : 'Every match')}${two ? pick('pl', 'allPl', allPl, 'Every Premier League match') : ''}
     <div class="acts"><button class="btn main" type="submit">${on ? 'Save changes' : 'Turn on alerts'}</button>${on ? '<button class="btn" type="button" id="off">Turn off alerts</button>' : ''}</div></form>`;
 }
 const b64 = (s) => Uint8Array.from(atob((s + '='.repeat((4 - (s.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
@@ -256,6 +287,11 @@ const go = (href) => { if (stale) { location.href = href; return; } history.push
 
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('button');
+  if (b?.dataset.pics) {
+    if (b.classList.contains('is-busy')) return;
+    const [what, arg] = b.dataset.pics.split(':');
+    try { return await window.sharePictures(b, await PICS[what](arg)); } catch (err) { console.error(err); return toast('Could not make the picture.'); }
+  }
   if (b?.dataset.star) {
     const id = Number(b.dataset.star), on = !follow.has(id);
     if (on) follow.add(id); else follow.delete(id);
