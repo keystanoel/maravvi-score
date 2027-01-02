@@ -37,3 +37,11 @@ test('home and away tables', () => {
   const c = [{ id: 1, name: 'A' }, { id: 2, name: 'B' }], m = [{ home: 1, away: 2, hs: 2, as: 0, started: true, finished: true, kickoff: '2026-01-01' }];
   assert.equal(buildTable(c, m, 'home').find((r) => r.club === 1).pts, 3); assert.equal(buildTable(c, m, 'home').find((r) => r.club === 2).p, 0); assert.equal(buildTable(c, m, 'away').find((r) => r.club === 2).l, 1);
 });
+test('players taken out of the game leave no name, and every goal stays', () => {
+  const { withoutPlayers } = require('../src/centre');
+  const { events, lineups } = withoutPlayers(new Set([1, 2]), [{ kind: 'goal', side: 'home', pid: 1, assist: 3 }, { kind: 'goal', side: 'home', pid: 3, assist: 2 }, { kind: 'yellow', pid: 2 }, { kind: 'sub', in: 1, out: 2 }, { kind: 'sub', in: 1, out: 4 }],
+    { home: { rows: [[1], [3, 2, 4]], subs: [2, 5], formation: '3' } });
+  assert.deepEqual(events.map((e) => e.kind), ['goal', 'goal', 'yellow', 'sub']);
+  assert.ok(!events.some((e) => [e.pid, e.assist, e.in, e.out].some((x) => x === 1 || x === 2)));
+  assert.deepEqual(lineups.home.rows, [[], [3, 4]]); assert.deepEqual(lineups.home.subs, [5]);
+});

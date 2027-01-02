@@ -14,7 +14,7 @@ async function people(m) {
   return (await query(`SELECT p.id, p.name, p.position AS pos, p.club_id AS club, p.price::float AS price, p.status, p.ext_id AS ext,
       to_jsonb(p)->>'reason' AS reason, (to_jsonb(p)->>'chance')::int AS chance,
       (to_jsonb(p)->>'bench_gw')::int AS bench_gw,
-      p.price::float AS fprice, s.points AS fpts,
+      NOT (${D.IN_GAME}) AS gone, p.price::float AS fprice, s.points AS fpts,
       s.minutes, s.goals, s.assists, s.goals_conceded AS conceded, s.saves, s.pens_saved, s.pens_missed, s.yellow, s.red, s.own_goals
     FROM public.players p LEFT JOIN public.player_stats s ON s.player_id = p.id AND s.fixture_id = $1
     WHERE (p.club_id IN ($2,$3) AND ${D.SHOWN_PLAYER}) OR s.id IS NOT NULL ORDER BY p.id`, [m.id, m.home, m.away])).rows;
@@ -84,7 +84,7 @@ const media = async (names) => (await query(`SELECT id, title, image_url AS imag
 const meetScorers = async (m) => (await query(`SELECT p.id, p.name, s_club.club_id AS club, SUM(s.goals)::int AS goals, COUNT(DISTINCT f.id)::int AS matches
     FROM public.fixtures f JOIN public.player_stats s ON s.fixture_id = f.id AND s.goals > 0 JOIN public.players p ON p.id = s.player_id
     CROSS JOIN LATERAL (SELECT p.club_id) s_club
-    WHERE f.finished AND ${D.SHOWN} AND f.home_club_id IN ($1,$2) AND f.away_club_id IN ($1,$2) GROUP BY p.id, p.name, s_club.club_id ORDER BY goals DESC, p.name`, [m.home, m.away])).rows;
+    WHERE f.finished AND ${D.SHOWN} AND ${D.IN_GAME} AND f.home_club_id IN ($1,$2) AND f.away_club_id IN ($1,$2) GROUP BY p.id, p.name, s_club.club_id ORDER BY goals DESC, p.name`, [m.home, m.away])).rows;
 
 /** Line-ups Fantasy confirmed for a simulated match (players by our own ids). */
 function confirmed(detail) {
@@ -149,11 +149,27 @@ async function plCentre(id) {
     commentary: r.page ? told.list : [], stats, momentum: null, absent: [], scorers: await EPL.meetScorers(m), media: await media([clubs[m.home].name, clubs[m.away].name]) };
 }
 
+/** Events and line-ups without the given players: goals, cards and changes stay, so they still agree with the score and figures. */
+function withoutPlayers(gone, events, lineups) {
+  const A = 'A player', keep = (id) => !gone.has(id);
+  return {
+    events: events.filter((e) => e.kind !== 'sub' || !(gone.has(e.in) && (e.out == null || gone.has(e.out)))).map((e) => {
+      const x = { ...e };
+      if (gone.has(e.pid)) Object.assign(x, { pid: null, name: ['goal', 'own'].includes(e.kind) ? null : A });
+      if (gone.has(e.assist)) Object.assign(x, { assist: null, assistName: null });
+      if (gone.has(e.in)) Object.assign(x, { in: null, inName: A });
+      if (gone.has(e.out)) Object.assign(x, { out: null, outName: A });
+      return x;
+    }),
+    lineups: Object.fromEntries(Object.entries(lineups).map(([s, l]) => [s, { ...l, rows: l.rows.map((r) => r.filter(keep)), subs: l.subs.filter(keep) }])),
+  };
+}
+
 async function centre(id, { lite = false } = {}) {
   if (EPL.isPl(id)) return plCentre(id);
   const m = await D.oneMatch(id);
   if (!m) return null;
-  const [all, clubList, simulated, scorers] = await Promise.all([people(m), D.clubs(), D.simulated(), lite ? [] : meetScorers(m)]);
+  let [all, clubList, simulated, scorers] = await Promise.all([people(m), D.clubs(), D.simulated(), lite ? [] : meetScorers(m)]);
   const clubs = Object.fromEntries(clubList.map((c) => [c.id, c])), detail = m.detail || {}, raw = m.events || [];
   const news = lite ? [] : await media([clubs[m.home].name, clubs[m.away].name]);
   delete m.detail; delete m.events;
@@ -170,6 +186,15 @@ async function centre(id, { lite = false } = {}) {
     for (const s of ['home', 'away']) { const { rows, formation, subs, coach, ps } = g.sides[s]; lineups[s] = { rows, formation, subs: named ? named[s].subs : subs, coach }; ps.forEach((p) => { extra[p.id] = { stats: p.stats, heat: p.heat, on: p.on, off: p.off }; }); }
   } else {
     ({ events, lineups, stats, extra } = fromFeed(m, raw, all, detail));
+  }
+  // Players taken out of the game still shaped the result above, but nothing below shows them
+  const gone = new Set(all.filter((p) => p.gone).map((p) => p.id));
+  all = all.filter((p) => !p.gone);
+  const here = new Set(all.map((p) => p.id)); // an unused substitute who left the game is only known from the line-up
+  for (const l of Object.values(lineups)) for (const x of [...l.rows.flat(), ...l.subs]) if (!here.has(x)) gone.add(x);
+  if (gone.size) {
+    shots = shots.filter((s) => !gone.has(s.pid));
+    ({ events, lineups } = withoutPlayers(gone, events, lineups));
   }
   // Simulated players get shirt numbers too
   if (simulated) for (const c of [m.home, m.away]) { const no = require('./bio').numbers(all.filter((p) => p.club === c)); for (const [pid, n] of Object.entries(no)) extra[pid] = { ...extra[pid], num: extra[pid]?.num ?? n }; }
@@ -224,7 +249,7 @@ async function poll(id, voter) {
   const t = await pollTimes(id); if (!t) return null;
   const total = (await query('SELECT COUNT(*)::int n FROM score.votes WHERE fixture_id=$1', [id])).rows[0].n;
   const mine = voter ? (await query('SELECT player_id FROM score.votes WHERE fixture_id=$1 AND voter=$2', [id, voter])).rows[0] : null;
-  const res = t.state === 'closed' ? EPL.isPl(id) ? await plResults(id) : (await query('SELECT v.player_id AS id, p.name, p.club_id AS club, COUNT(*)::int AS votes FROM score.votes v JOIN public.players p ON p.id=v.player_id WHERE v.fixture_id=$1 GROUP BY 1,2,3 ORDER BY votes DESC, p.name', [id])).rows : null;
+  const res = t.state === 'closed' ? EPL.isPl(id) ? await plResults(id) : (await query(`SELECT v.player_id AS id, p.name, p.club_id AS club, COUNT(*)::int AS votes FROM score.votes v JOIN public.players p ON p.id=v.player_id WHERE v.fixture_id=$1 AND ${D.IN_GAME} GROUP BY 1,2,3 ORDER BY votes DESC, p.name`, [id])).rows : null;
   return { ...t, total, mine: mine ? mine.player_id : null, results: res };
 }
 async function vote(id, player, voter) {
@@ -232,9 +257,9 @@ async function vote(id, player, voter) {
   if (!t) return { status: 404, error: 'Match not found.' };
   if (t.state !== 'open') return { status: 409, error: t.state === 'soon' ? 'Voting opens at kick-off.' : 'Voting has closed.' };
   const pl = EPL.isPl(id) && await EPL.one(id);
-  const ok = pl ? EPL.people(pl.match, pl.page).some((p) => p.id === player && p.minutes > 0) : (await query('SELECT 1 FROM public.player_stats WHERE fixture_id=$1 AND player_id=$2 AND minutes > 0', [id, player])).rowCount;
+  const ok = pl ? EPL.people(pl.match, pl.page).some((p) => p.id === player && p.minutes > 0) : (await query(`SELECT 1 FROM public.player_stats s JOIN public.players p ON p.id=s.player_id WHERE s.fixture_id=$1 AND p.id=$2 AND s.minutes > 0 AND ${D.IN_GAME}`, [id, player])).rowCount;
   if (!ok) return { status: 400, error: 'Choose a player who played in this match.' };
   await query('INSERT INTO score.votes (fixture_id, voter, player_id) VALUES ($1,$2,$3) ON CONFLICT (fixture_id, voter) DO UPDATE SET player_id=EXCLUDED.player_id, at=NOW()', [id, voter, player]);
   return { status: 200 };
 }
-module.exports = { centre, poll, vote, media };
+module.exports = { withoutPlayers, centre, poll, vote, media };

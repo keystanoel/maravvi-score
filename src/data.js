@@ -6,7 +6,9 @@ const { buildTable } = require('./table');
 // From the first real match on, only matches from the feed or with a result entered by an admin are shown.
 const FEED = 'EXISTS (SELECT 1 FROM public.fixtures r WHERE r.ext_id IS NOT NULL)';
 const SHOWN = `(f.ext_id IS NOT NULL OR f.manual OR NOT ${FEED})`;
-const SHOWN_PLAYER = `(p.ext_id IS NOT NULL OR NOT ${FEED})`;
+// Players Fantasy has taken out of the game (players.retired_at) are shown nowhere. to_jsonb: works before that column exists
+const IN_GAME = `to_jsonb(p)->>'retired_at' IS NULL`;
+const SHOWN_PLAYER = `((p.ext_id IS NOT NULL OR NOT ${FEED}) AND ${IN_GAME})`;
 const simulated = async () => (await query(`SELECT NOT ${FEED} AS s`)).rows[0].s;
 
 const COLS = `f.id, g.number AS gw, f.home_club_id AS home, f.away_club_id AS away, f.kickoff, f.venue,
@@ -62,4 +64,4 @@ async function fantasy() {
   const real = (await query(`SELECT EXISTS (SELECT 1 ${FROM} WHERE ${SHOWN}) AS ok`)).rows[0].ok;
   return { top: top.rows, teams: count.rows[0].n, next: real ? gw.rows[0] || null : null };
 }
-module.exports = { simulated, clubs, matches, recent, home, oneMatch, SHOWN, SHOWN_PLAYER, stats, squad, player, fantasy };
+module.exports = { simulated, clubs, matches, recent, home, oneMatch, SHOWN, SHOWN_PLAYER, IN_GAME, stats, squad, player, fantasy };
