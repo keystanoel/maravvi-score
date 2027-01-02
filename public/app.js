@@ -134,11 +134,11 @@ async function statsPage(_, q) {
   const pl = S.league === 'pl', got = await api(pl ? '/pl/stats' : '/stats');
   // The Premier League service may not send every figure: offer only the lists that have something in them
   const boards = Object.entries(BOARDS).filter(([b]) => !pl || b === 'goals' || got.some((p) => p[b] > 0));
-  const k = boards.some(([b]) => b === q.get('by')) ? q.get('by') : 'goals', tagOf = pl ? 'div' : 'a';
+  const k = boards.some(([b]) => b === q.get('by')) ? q.get('by') : 'goals';
   const all = got.filter((p) => p[k] > 0 && (k !== 'clean_sheets' || ['GK', 'DEF'].includes(p.pos))).sort((a, b) => b[k] - a[k] || a.minutes - b.minutes || a.name.localeCompare(b.name)).slice(0, 25);
   let rank = 0;
   return `<h1 style="margin-bottom:14px">Player stats</h1>${leagueBar()}<div class="chips" role="group" aria-label="Statistic">${boards.map(([id, [n]]) => `<button data-by="${id}" aria-pressed="${id === k}">${n}</button>`).join('')}</div>
-  ${all.length ? `<div class="card" data-shot="stats" data-shot-rows=".pl" data-shot-title="Player stats · ${esc(BOARDS[k][0])}">${all.map((p, i) => { if (!i || all[i - 1][k] !== p[k]) rank = i + 1; return `<${tagOf} class="pl" ${pl ? '' : `href="/player/${p.id}"`}><span class="pos">${rank}</span>${shirt(club(p.club))}<span class="n"><b>${esc(p.name)}</b><br><span class="soft sm">${esc(club(p.club).name)} · ${p.apps} match${p.apps === 1 ? '' : 'es'}</span></span><span class="v">${p[k]}</span></${tagOf}>`; }).join('')}</div>` : note(`No ${BOARDS[k][1]} recorded`, 'This list fills in as match details arrive.')}`;
+  ${all.length ? `<div class="card" data-shot="stats" data-shot-rows=".pl" data-shot-title="Player stats · ${esc(BOARDS[k][0])}">${all.map((p, i) => { if (!i || all[i - 1][k] !== p[k]) rank = i + 1; return `<a class="pl" href="/player/${p.id}"><span class="pos">${rank}</span>${shirt(club(p.club))}<span class="n"><b>${esc(p.name)}</b><br><span class="soft sm">${esc(club(p.club).name)} · ${p.apps} match${p.apps === 1 ? '' : 'es'}</span></span><span class="v">${p[k]}</span></a>`; }).join('')}</div>` : note(`No ${BOARDS[k][1]} recorded`, 'This list fills in as match details arrive.')}`;
 }
 
 function clubsPage() {
@@ -159,7 +159,25 @@ async function clubPage([id]) {
     <div class="head"><h2>Squad</h2></div>${squad.length ? `<div class="card">${squad.map((p) => `<${isPl(p.id) ? 'div' : 'a'} class="pl" ${isPl(p.id) ? '' : `href="/player/${p.id}"`}><span class="pos">${p.pos}</span><span class="n">${esc(p.name)}</span><span class="soft sm">${p.apps} match${p.apps === 1 ? '' : 'es'}, ${p.goals} goal${p.goals === 1 ? '' : 's'}</span></${isPl(p.id) ? 'div' : 'a'}>`).join('')}</div>` : note('Squad not available', 'Players appear once the feed sends this club’s squad.')}`;
 }
 let profile;
+/** A Premier League player: the season figures the data service sends, and the club's matches. */
+async function plPlayerPage(id) {
+  const all = await api('/pl/stats'), p = all.find((x) => x.id === id);
+  if (!p) return `<h1 style="margin-bottom:14px">Player</h1>${note('No figures for this player', 'Premier League players appear here once they have scored this season.', '<a class="btn" href="/stats?league=pl">Player stats</a>')}`;
+  const c = club(p.club), POS = { GK: 'Goalkeeper', DEF: 'Defender', MID: 'Midfielder', FWD: 'Forward' };
+  const place = (k) => { const above = all.filter((x) => x[k] > p[k]).length + 1; return p[k] ? `${above}${all.some((x) => x !== p && x[k] === p[k]) ? ' (level)' : ''}` : ''; };
+  const age = (d) => { const b = new Date(d), n = new Date(); return n.getFullYear() - b.getFullYear() - (n < new Date(n.getFullYear(), b.getMonth(), b.getDate()) ? 1 : 0); };
+  const figures = [[p.goals, 'Goals'], [p.assists, 'Assists'], [p.apps, 'Matches'], p.penalties != null && [p.penalties, 'Penalties scored'], p.apps && [(p.goals / p.apps).toFixed(2), 'Goals per match'],
+    p.minutes && [p.minutes, 'Minutes'], ...['clean_sheets', 'saves', 'yellow', 'red'].map((k) => p[k] && [p[k], BOARDS[k][0]])].filter(Boolean);
+  const info = [['Team', `<a href="/club/${c.id}">${esc(c.name)}</a>`], ['Position', esc(p.role || POS[p.pos] || '')], ['Nationality', esc(p.nationality || '')],
+    ['Date of birth', p.born ? `${fmt(`${p.born}T12:00:00Z`, { day: 'numeric', month: 'short', year: 'numeric' })} <span class="soft">(${age(p.born)})</span>` : ''], ['Shirt number', p.number], ['Place among scorers', place('goals')]].filter(([, v]) => v);
+  const ms = S.matches.filter((m) => m.home === c.id || m.away === c.id), done = ms.filter((m) => m.finished).slice(-5).reverse(), next = ms.filter((m) => !m.finished && !['CANC', 'ABD'].includes(m.status)).slice(0, 3);
+  return `<div class="title">${shirt(c)}<div><h1>${esc(p.name)}</h1><span class="soft">${esc(c.name)}</span></div></div>
+    <div class="head"><h2>This season</h2><span class="soft sm">Premier League</span></div><div class="card nums three">${figures.map(([v, n]) => `<div><b>${v}</b>${n}</div>`).join('')}</div>
+    <div class="head"><h2>About</h2></div><div class="card info">${info.map(([k, v]) => `<div><span class="soft sm">${k}</span><b>${v}</b></div>`).join('')}</div>
+    ${next.length ? `<div class="head"><h2>${esc(c.name)}: next matches</h2></div>${list(next, { date: true })}` : ''}${done.length ? `<div class="head"><h2>${esc(c.name)}: last results</h2></div>${list(done, { date: true })}` : ''}`;
+}
 async function playerPage(args, q) {
+  if (isPl(Number(args[0]))) return plPlayerPage(Number(args[0]));
   if (!profile) window.loading?.start();
   try { profile ||= (await import(`./player.js${new URL(import.meta.url).search}`)).default({ S, esc, shirt, club, api, fmt, note, render, color, fantasy: FANTASY }); } finally { window.loading?.stop(); }
   return profile.page(args, q);
@@ -228,7 +246,7 @@ async function render({ moved = false } = {}) {
   document.title = `${h1 && url.pathname !== '/' ? h1.textContent : r ? r[2] : 'Not found'} — Maravvi Score`;
   const sel = $('.days [aria-current]');
   if (sel) { const box = sel.parentElement; box.scrollLeft = moved || strip == null ? sel.offsetLeft - box.offsetLeft - box.clientWidth / 2 + sel.offsetWidth / 2 : strip; }
-  if (url.pathname.startsWith('/player/')) profile?.after();
+  if (/^\/player\/\d{1,9}$/.test(url.pathname)) profile?.after();
   match?.after(); if (!url.pathname.startsWith('/match/')) match?.close(); else match?.refresh();
   if (moved) { scrollTo(0, 0); app.focus({ preventScroll: true }); }
 }

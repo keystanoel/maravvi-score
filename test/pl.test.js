@@ -45,3 +45,7 @@ test('open pages reload for a goal, not for each minute', () => {
 test('club names read the way people say them', () => {
   assert.deepEqual(['Brighton Hove', 'Nottingham', 'Arsenal FC', 'AFC Bournemouth', 'Man United'].map(F.plain), ['Brighton', 'Nottingham Forest', 'Arsenal', 'Bournemouth', 'Man United']);
 });
+test('a scorer from football-data.org, with what it leaves out as null', () => {
+  const s = F.fdScorer({ player: { id: 9, name: 'A', section: 'Offence', nationality: 'Norway', dateOfBirth: '2000-07-21' }, team: { id: 65 }, goals: 3, assists: null, penalties: null, playedMatches: 4 });
+  assert.deepEqual([s.id, s.club, s.goals, s.assists, s.apps, s.penalties, s.role, s.nationality, s.born, s.number], [1000000009, 1000000065, 3, 0, 4, null, 'Forward', 'Norway', '2000-07-21', null]);
+});

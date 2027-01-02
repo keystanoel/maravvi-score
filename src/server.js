@@ -124,6 +124,10 @@ app.get('/match/:id', wrap(async (req, res) => {
     desc: (h.simulated ? 'Simulated match, not a real result. ' : '') + (scored ? `${m.finished ? 'Full time' : 'Live'} on Maravvi Score.` : `${when}${m.venue ? ` · ${m.venue}` : ''}. Follow it live on Maravvi Score.`) });
 }));
 app.get('/player/:id', wrap(async (req, res) => {
+  if (EPL.isPl(id(req.params.id))) { // no figures yet is not an error: the page says so
+    const q = (await shared('plstats', 15000, EPL.stats)).find((x) => x.id === id(req.params.id)), k = q && (await shared('plhome', 3000, EPL.home)).clubs.find((x) => x.id === q.club);
+    return html(res, q ? { path: `/player/${q.id}`, title: `${q.name}${k ? ` — ${k.name}` : ''}`, desc: `${q.goals} goal${q.goals === 1 ? '' : 's'} and ${q.assists} assist${q.assists === 1 ? '' : 's'} in the Premier League this season, on Maravvi Score.` } : DEFAULT, q ? 200 : 404);
+  }
   const p = (await shared('players', 60000, PL.everyone)).find((x) => x.id === id(req.params.id));
   const c = p && (await shared('home', 3000, D.home)).clubs.find((x) => x.id === p.club);
   html(res, p && { path: `/player/${p.id}`, title: `${p.name}${c ? ` — ${c.name}` : ''}`, desc: 'Ratings, matches, career and Fantasy figures on Maravvi Score.' }, p ? 200 : 404);

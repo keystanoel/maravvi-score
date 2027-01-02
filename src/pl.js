@@ -134,7 +134,7 @@ const PLAYING = `NOT (data->>'finished')::boolean AND data->>'status' NOT IN ('P
 async function step(p) {
   const s = scope(), LIST = 3 * 3600;
   // The whole schedule every 3 hours: new dates, postponements and anything missed
-  if (await claim(`pl:list:${p.name}`, LIST)) { try { await syncSeason(p); } catch (e) { await retrySoon(`pl:list:${p.name}`, LIST); throw e; } }
+  if (await claim(`pl:season:${p.name}`, LIST)) { try { await syncSeason(p); } catch (e) { await retrySoon(`pl:season:${p.name}`, LIST); throw e; } }
   const on = (await query(`SELECT id FROM score.pl_matches WHERE ${MINE} AND ${PLAYING} ORDER BY id LIMIT 20`, s)).rows.map((r) => r.id);
   if (on.length && await claim('pl:live', Math.max(15, Number(process.env.PL_LIVE_SECONDS) || p.liveSeconds) - 2)) {
     if (p.pages) for (const x of await p.matches(on)) await put(x.match, x.page);

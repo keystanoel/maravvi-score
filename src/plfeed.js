@@ -81,6 +81,11 @@ function fdMatch(m) {
   return { id: BASE + m.id, gw: m.matchday || 0, home: BASE + m.homeTeam.id, away: BASE + m.awayTeam.id, kickoff: new Date(m.utcDate).toISOString(), venue: m.venue || null,
     hs: started ? ft.home ?? 0 : null, as: started ? ft.away ?? 0 : null, started, finished, status: st, elapsed: m.minute == null ? null : Number(m.minute) || null };
 }
+const ROLE = { Offence: 'Forward', Defence: 'Defender', Midfield: 'Midfielder' };
+/** One line of the scorers list. What the service leaves out about a player is null. */
+const fdScorer = (s) => ({ id: BASE + s.player.id, name: s.player.name, pos: '', club: BASE + s.team.id, apps: s.playedMatches || 0, minutes: 0, goals: s.goals || 0, assists: s.assists || 0,
+  clean_sheets: 0, saves: 0, yellow: 0, red: 0, penalties: s.penalties ?? null, role: ROLE[s.player.position || s.player.section] || s.player.position || s.player.section || null,
+  nationality: s.player.nationality || null, born: s.player.dateOfBirth || null, number: s.player.shirtNumber ?? null });
 const footballData = {
   name: 'football-data', liveSeconds: 60, pages: false,
   async season(season) {
@@ -94,9 +99,8 @@ const footballData = {
     return ((t && t.table) || []).map((x) => ({ club: BASE + x.team.id, p: x.playedGames, pts: x.points }));
   },
   async scorers(season) {
-    return ((await fd(`/competitions/PL/scorers?season=${season}&limit=25`)).scorers || []).map((s) => ({ id: BASE + s.player.id, name: s.player.name, pos: '', club: BASE + s.team.id,
-      apps: s.playedMatches || 0, minutes: 0, goals: s.goals || 0, assists: s.assists || 0, clean_sheets: 0, saves: 0, yellow: 0, red: 0 }));
+    return ((await fd(`/competitions/PL/scorers?season=${season}&limit=500`)).scorers || []).map(fdScorer); // everyone with a goal
   },
 };
 const provider = () => (process.env.PL_OFF === 'true' ? null : process.env.API_FOOTBALL_KEY ? apiFootball : process.env.FOOTBALL_DATA_KEY ? footballData : null);
-module.exports = { BASE, isPl, seasonOf, plain, provider, FINISHED, LIVE, afMatch, afPage, fdMatch };
+module.exports = { BASE, isPl, seasonOf, plain, provider, FINISHED, LIVE, afMatch, afPage, fdMatch, fdScorer };
