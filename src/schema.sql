@@ -53,3 +53,7 @@ ALTER TABLE score.subscriptions ADD COLUMN IF NOT EXISTS told_app BOOLEAN NOT NU
 -- Once: states kept before simulated matches were followed may be older than their results, and would send late alerts
 WITH first AS (INSERT INTO score.settings VALUES ('follow_simulated', 'true') ON CONFLICT (key) DO NOTHING RETURNING 1)
 DELETE FROM score.match_state WHERE fixture_id < 1000000000 AND EXISTS (SELECT 1 FROM first);
+-- Once: alerts for kick-off and postponement ended, and yellow cards, substitutions and half-time came. Whoever had everything keeps everything.
+WITH first AS (INSERT INTO score.settings VALUES ('alert_kinds_2', 'true') ON CONFLICT (key) DO NOTHING RETURNING 1)
+UPDATE score.subscriptions SET kinds = CASE WHEN kinds @> '{goal,start,end,red}' THEN '{goal,yellow,red,sub,end}'::text[] WHEN kinds = '{start}' THEN '{end}'::text[] ELSE array_remove(kinds, 'start') END WHERE EXISTS (SELECT 1 FROM first);
+ALTER TABLE score.subscriptions ALTER COLUMN kinds SET DEFAULT '{goal,yellow,red,sub,end}';

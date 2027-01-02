@@ -8,7 +8,7 @@ Companion to [Maravvi Fantasy](https://fantasy.maravvi.com).
 Both apps use **one database**. Fantasy fetches results from API-Football and saves them. Score only reads them, so one API key and one request allowance serve both apps.
 
 - Score never changes Fantasy's tables. Its own data lives in a separate `score` schema.
-- **Simulated season:** until the feed brings in real matches, Score shows every game in Fantasy's schedule with a small "Simulated" mark, and alerts say "(simulated)". A simulated match finishes in one step, so it sends one full-time alert with its scorers, also to people who asked only for goals. Use *Simulate results* in Fantasy's admin and open Score pages update within seconds.
+- **Simulated season:** until the feed brings in real matches, Score shows every game in Fantasy's schedule with a small "Simulated" mark, and alerts say "(simulated)". A simulated match finishes in one step, so it sends one full-time alert with its scorers, also to people who asked for goals. Use *Simulate results* in Fantasy's admin and open Score pages update within seconds.
 - **Real season:** as soon as Fantasy imports the season from the feed, Score switches by itself to real matches only and the mark goes away.
 - If Fantasy changes the columns of `fixtures`, `clubs`, `players`, `player_stats`, `gameweeks` or `entries`, check `src/data.js`.
 
@@ -19,11 +19,12 @@ Both apps use **one database**. Fantasy fetches results from API-Football and sa
 - Player panel: minutes, heatmap, rating breakdown, match figures, compare, and a strip to move between players
 - Table with form, counting matches in progress
 - Goals, assists, clean sheets, saves and cards; club and player pages
-- Alerts for goals, kick-off, full time, red cards and postponements, by club or for every match. No account needed.
+- Alerts for goals, yellow cards, red cards, substitutions, half-time and full time, by club or for every match. Goals always come with half-time and full time. No account needed.
 - Installs on the phone's home screen and shows the last scores without a connection
 - Fantasy leaderboard and link
 
 **Match page, simulated or real.** For simulated matches, `src/sim.js` works out minutes, figures, momentum, heatmaps, VAR checks and coach names to fit the saved score, scorers and cards. For real matches only what the feed sends is shown. API-Football has no momentum or heatmaps, so those sections say so.
+**Matches entered live.** When an admin enters a match in Fantasy's admin → Live match, its commentary, line-ups, statistics and player figures come from `fixtures.detail.live`, in both kinds of season. Nothing is made up around them.
 **Media** comes from Fantasy's admin → News: articles and highlights that name either club.
 **Player of the match** votes: one per browser, open from kick-off until 30 minutes after full time.
 

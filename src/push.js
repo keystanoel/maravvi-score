@@ -2,7 +2,9 @@ const webpush = require('web-push');
 const { query } = require('./db');
 const { isPl } = require('./plfeed');
 
-const KINDS = ['goal', 'start', 'end', 'red'];
+const KINDS = ['goal', 'yellow', 'red', 'sub', 'end']; // end: half-time and full time; goal includes them too (alerts.js)
+// What apps before 3.4.0 send when everything is ticked. They have no boxes for yellow cards and substitutions.
+const OLD_ALL = ['goal', 'start', 'end', 'red'];
 let publicKey = null;
 
 /** Keys are made once and kept in the database, so there is nothing to set up. */
@@ -26,7 +28,8 @@ function validSub(s) {
 
 async function save({ sub, clubs, all, allPl, kinds }) {
   const ids = [...new Set((Array.isArray(clubs) ? clubs : []).map(Number).filter((n) => Number.isInteger(n) && n > 0 && n < 2 ** 31))].slice(0, 40);
-  const ks = KINDS.filter((k) => (Array.isArray(kinds) ? kinds : KINDS).includes(k));
+  const old = Array.isArray(kinds) && OLD_ALL.every((k) => kinds.includes(k));
+  const ks = KINDS.filter((k) => old || !Array.isArray(kinds) || kinds.includes(k));
   const clean = { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } };
   const r = await query(`INSERT INTO score.subscriptions (endpoint, sub, clubs, all_clubs, kinds, all_pl) VALUES ($1,$2,$3,$4,$5,$6)
     ON CONFLICT (endpoint) DO UPDATE SET sub=EXCLUDED.sub, clubs=EXCLUDED.clubs, all_clubs=EXCLUDED.all_clubs, kinds=EXCLUDED.kinds, all_pl=EXCLUDED.all_pl, updated_at=NOW()
@@ -49,7 +52,7 @@ async function send(sub, payload, ttl = 1800) {
 /** Send one alert to everyone following either club. */
 async function broadcast(alert, m) {
   const { rows } = await query('SELECT sub FROM score.subscriptions WHERE kinds && $1::text[] AND (CASE WHEN $3 THEN all_pl ELSE all_clubs END OR clubs && $2::int[])', [alert.kinds || [alert.kind], [m.home, m.away], isPl(m.id)]);
-  const payload = { title: alert.title, body: alert.body, url: `/match/${m.id}`, tag: `m${m.id}-${alert.kind}-${m.hs ?? 0}-${m.as ?? 0}` };
+  const payload = { title: alert.title, body: alert.body, url: `/match/${m.id}`, tag: `m${m.id}-${alert.tag || alert.kind}-${m.hs ?? 0}-${m.as ?? 0}` };
   let sent = 0;
   for (let i = 0; i < rows.length; i += 50) sent += (await Promise.all(rows.slice(i, i + 50).map((r) => send(r.sub, payload)))).filter(Boolean).length;
   if (rows.length) console.log(`[push] ${alert.title}: ${sent}/${rows.length} sent`);

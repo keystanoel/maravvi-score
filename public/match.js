@@ -19,7 +19,7 @@ export default function setup(ctx) {
 
   /* ---------- Details ---------- */
   function momentum(m) {
-    if (!cur.momentum) return m.started && !pl() ? `${head('Match momentum')}${note('Not available', 'The results feed does not supply momentum for this match.')}` : '';
+    if (!cur.momentum) return m.started && !pl() && !cur.entered ? `${head('Match momentum')}${note('Not available', 'The results feed does not supply momentum for this match.')}` : '';
     const bars = cur.momentum.map((v, i) => `<rect x="${i * 4 + (i >= 45 ? 8 : 0)}" y="${v >= 0 ? 50 - v * 0.42 : 50}" width="3" height="${Math.max(1, Math.abs(v) * 0.42)}" class="${v >= 0 ? 'mh' : 'ma'}"/>`).join('');
     const x = (n) => (n - 1) * 4 + (n > 45 ? 8 : 0) + 1.5;
     const goals = cur.events.filter((e) => ['goal', 'pen', 'own'].includes(e.kind)).map((e) => `<circle cx="${x(e.min)}" cy="${e.side === 'home' ? 4 : 96}" r="4" class="mg"/>`).join('');
@@ -42,11 +42,12 @@ export default function setup(ctx) {
     const block = (t, r, es, none) => `${head(t, r)}<div class="card">${es.map(eventRow).join('') || `<div class="note">${none}</div>`}</div>`;
     return block('First half', cur.half ? cur.half.join('–') : '', one, 'No goals, cards or changes.') + (cur.half || two.length ? block('Second half', m.finished && cur.half ? `${(m.hs || 0) - cur.half[0]}–${(m.as || 0) - cur.half[1]}` : '', two, m.finished ? 'No goals, cards or changes.' : 'Nothing to report yet.') : '');
   }
+  const ENDS = () => (!cur.simulated || cur.entered ? '30 minutes after full time' : cur.match.started ? '1 minute after the match is simulated' : 'soon after full time');
   function pollHtml(m) {
     if (!poll || poll.state === 'none') return '';
     const closes = poll.closes && new Date(poll.closes).getFullYear() > 2000 ? new Date(poll.closes) : null;
     const votes = `${poll.total} vote${poll.total === 1 ? '' : 's'}`;
-    if (poll.state === 'soon') return `${head('Player of the match')}<div class="card pad soft">Voting opens at kick-off and closes ${cur.simulated ? '1 minute after the match is simulated' : '30 minutes after full time'}.</div>`;
+    if (poll.state === 'soon') return `${head('Player of the match')}<div class="card pad soft">Voting opens at kick-off and closes ${ENDS()}.</div>`;
     if (poll.state === 'closed') {
       if (!poll.results.length) return `${head('Player of the match')}<div class="card pad soft">Voting has closed. Nobody voted in this match.</div>`;
       const top = poll.results[0].votes;
@@ -54,7 +55,7 @@ export default function setup(ctx) {
     }
     const opts = (side) => cur.players.filter((p) => p.club === m[side] && p.minutes > 0).sort((a, b) => (b.rating?.total || 0) - (a.rating?.total || 0)).map((p) => `<option value="${p.id}" ${poll.mine === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
     return `${head('Player of the match', votes)}<form class="card pad" id="vote"><label for="pick" class="lb">${poll.mine ? 'Your vote is in. You can change it until voting closes.' : 'Who was the best player?'}</label><div class="row2"><select id="pick" name="player" required><option value="">Choose a player</option><optgroup label="${esc(club(m.home).name)}">${opts('home')}</optgroup><optgroup label="${esc(club(m.away).name)}">${opts('away')}</optgroup></select><button class="btn main">${poll.mine ? 'Change vote' : 'Vote'}</button></div>
-      <p class="soft sm">${closes ? `Voting closes at ${time(closes)}, then the result appears here.` : `Voting closes ${cur.simulated ? '1 minute after the match is simulated' : '30 minutes after full time'}, then the result appears here.`}</p></form>`;
+      <p class="soft sm">${closes ? `Voting closes at ${time(closes)}, then the result appears here.` : `Voting closes ${ENDS()}, then the result appears here.`}</p></form>`;
   }
   const two = (m) => `${head('In the table')}${tableHtml(S.table.filter((r) => r.club === m.home || r.club === m.away), false)}`;
   function motmCard() {
@@ -94,7 +95,7 @@ export default function setup(ctx) {
   const text = (p, k) => { const v = val(p, k); if (v == null) return '–';
     return { rating: () => v.toFixed(1), height: () => `${v} cm`, age: () => `${v}`, nationality: () => `${FLAG[v] || ''} ${k === ui.show && ui.lineup === 'pitch' ? '' : v}`.trim(), distance: () => `${v.toFixed(1)} km`, value: () => `MK ${v >= 10 ? Math.round(v) : v.toFixed(1)}m`, fantasy: () => (started() ? `${v} pts` : `K${v.toFixed(1)}m`) }[k]?.() ?? `${v}`; };
   const tag = (p) => { const k = ui.show; if (k === 'rating') { const v = val(p, k); return v == null ? '' : `<b class="rt ${rateCls(v)} ${started() ? '' : 'avg'}">${v.toFixed(1)}</b>`; } const t = text(p, k); return t === '–' ? '' : `<b class="tg ${k === 'nationality' ? 'fl' : ''}">${t}</b>`; };
-  const WHY = { rating: () => (started() ? '' : 'Before kick-off: each player’s average rating this season.'), fantasy: () => (started() ? 'Fantasy points scored in this match.' : 'Fantasy price.'), distance: () => (cur.players.some((p) => p.stats?.distance != null) ? 'Kilometres run in this match.' : started() ? 'The results feed does not supply distance covered.' : 'Distance covered appears once the match starts.'),
+  const WHY = { rating: () => (started() ? '' : 'Before kick-off: each player’s average rating this season.'), fantasy: () => (started() ? 'Fantasy points scored in this match.' : 'Fantasy price.'), distance: () => (cur.players.some((p) => p.stats?.distance != null) ? 'Kilometres run in this match.' : started() ? 'Distance covered is not available for this match.' : 'Distance covered appears once the match starts.'),
     value: () => (cur.simulated ? 'Market value going into this match.' : ''), height: () => '', age: () => '', nationality: () => '' };
   const showChips = () => pl() && ui.lineup === 'pitch' ? '' : `<div class="chips tight" role="group" aria-label="Show on players">${shows().map(([v, n]) => `<button data-ui="show:${v}" aria-pressed="${v === ui.show}">${n}</button>`).join('')}</div>${WHY[ui.show]() ? `<p class="soft sm">${WHY[ui.show]()}</p>` : ''}${!cur.simulated && ['height', 'age', 'nationality', 'value'].includes(ui.show) ? '<p class="soft sm">The results feed does not supply this.</p>' : ''}`;
   function playerList(m) {
@@ -182,10 +183,10 @@ export default function setup(ctx) {
 
   /* ---------- Player panel ---------- */
   const dlg = document.createElement('dialog'); dlg.className = 'sheet'; dlg.setAttribute('aria-label', 'Player'); document.body.append(dlg);
-  const FIG = [['distance', 'Distance covered', ' km'], ['shots', 'Shots'], ['onTarget', 'Shots on target'], ['passes', 'Passes'], ['passAcc', 'Pass accuracy', '%'], ['keyPasses', 'Chances created'], ['touches', 'Touches'], ['dribbles', 'Dribbles'], ['tackles', 'Tackles'], ['interceptions', 'Interceptions'], ['duelsWon', 'Duels won'], ['fouls', 'Fouls'], ['offsides', 'Offsides']];
+  const FIG = [['distance', 'Distance covered', ' km'], ['shots', 'Shots'], ['onTarget', 'Shots on target'], ['passes', 'Passes'], ['passAcc', 'Pass accuracy', '%'], ['keyPasses', 'Chances created'], ['touches', 'Touches'], ['dribbles', 'Dribbles'], ['tackles', 'Tackles'], ['interceptions', 'Interceptions'], ['clearances', 'Clearances'], ['crosses', 'Crosses'], ['fouled', 'Times fouled'], ['duelsWon', 'Duels won'], ['fouls', 'Fouls'], ['offsides', 'Offsides']];
   const figures = (p) => [['Goals', p.goals], ['Assists', p.assists], ...(p.pos === 'GK' ? [['Saves', p.saves]] : []), ...FIG.filter(([k]) => p.stats?.[k] != null).map(([k, n, u]) => [n, p.stats[k], u])];
   function heat(p) {
-    if (!p.heat) return '<p class="soft sm">The results feed does not supply player positions, so there is no heatmap for this match.</p>';
+    if (!p.heat) return cur.entered ? '<p class="soft sm">There is no heatmap for this match.</p>' : '<p class="soft sm">The results feed does not supply player positions, so there is no heatmap for this match.</p>';
     const gid = `hg${p.id}`;
     return `<svg class="heat" viewBox="0 0 150 100" role="img" aria-label="Where ${esc(p.name)} played, attacking to the right"><defs><radialGradient id="${gid}"><stop offset="0" stop-color="#ffb020" stop-opacity=".62"/><stop offset=".5" stop-color="#ff5a1f" stop-opacity=".26"/><stop offset="1" stop-color="#ff5a1f" stop-opacity="0"/></radialGradient></defs><rect width="150" height="100" rx="3" class="gr"/><path d="M3 3H147V97H3ZM75 3V97M3 27H22V73H3M147 27H128V73H147" class="ln"/><circle cx="75" cy="50" r="12" class="ln"/>${p.heat.map(([x, y, w]) => `<circle cx="${3 + y * 1.44}" cy="${3 + x * 0.94}" r="${Math.round(9 + w * 7)}" fill="url(#${gid})"/>`).join('')}</svg><p class="soft sm">Attacking left to right.</p>`;
   }

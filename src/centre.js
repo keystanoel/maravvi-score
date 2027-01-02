@@ -165,6 +165,17 @@ function withoutPlayers(gone, events, lineups) {
   };
 }
 
+/**
+ * A match an admin enters live in Fantasy (src/live.js there). Everything was worked out from the entries; the commentary has marks
+ * where names belong: {home}, {away} and {p12} for player 12.
+ */
+function fromLive(m, live, clubs, lineups, all) {
+  const names = Object.fromEntries(all.filter((p) => !p.gone).map((p) => [p.id, p.name]));
+  const fill = (t) => t.replace(/\{(home|away|p(\d+))\}/g, (_, k, pid) => (pid ? names[pid] || 'A player' : clubs[m[k]].name));
+  return { lineups, events: live.events.map((e) => ({ ...e })), stats: live.stats, told: { half: live.half, list: live.commentary.map((c) => ({ ...c, text: fill(c.text) })) },
+    extra: Object.fromEntries(Object.entries(live.players || {}).map(([pid, { on, off, ...stats }]) => [pid, { stats, ...(on == null ? {} : { on, off }) }])) };
+}
+
 async function centre(id, { lite = false } = {}) {
   if (EPL.isPl(id)) return plCentre(id);
   const m = await D.oneMatch(id);
@@ -174,10 +185,13 @@ async function centre(id, { lite = false } = {}) {
   const news = lite ? [] : await media([clubs[m.home].name, clubs[m.away].name]);
   delete m.detail; delete m.events;
   const played = all.filter((p) => p.minutes > 0);
-  let events = [], lineups = {}, stats = [], momentum = null, shots = [], extra = {};
-  const named = simulated ? confirmed(detail) : null;
-  if (named) for (const s of ['home', 'away']) named[s].coach ||= sim.coach(m[s]);
-  if (simulated && !m.started) {
+  let events = [], lineups = {}, stats = [], momentum = null, shots = [], extra = {}, entered = null;
+  const live = detail.live, named = confirmed(detail);
+  if (named && simulated) for (const s of ['home', 'away']) named[s].coach ||= sim.coach(m[s]);
+  if (live) {
+    entered = fromLive(m, live, clubs, named || {}, all);
+    ({ events, lineups, stats, extra } = entered);
+  } else if (!m.started && (simulated || named)) {
     if (named) lineups = named;
     else for (const s of ['home', 'away']) lineups[s] = sim.expected(all.filter((p) => p.club === m[s]), m[s], m.gw, await lastEleven(m[s], m));
   } else if (simulated && !raw.length) {
@@ -199,7 +213,7 @@ async function centre(id, { lite = false } = {}) {
   // Simulated players get shirt numbers too
   if (simulated) for (const c of [m.home, m.away]) { const no = require('./bio').numbers(all.filter((p) => p.club === c)); for (const [pid, n] of Object.entries(no)) extra[pid] = { ...extra[pid], num: extra[pid]?.num ?? n }; }
   const nameOf = (pid) => (all.find((p) => p.id === pid) || {}).name;
-  const told = commentary(m, clubs, events, shots, nameOf);
+  const told = entered ? entered.told : commentary(m, clubs, events, shots, nameOf);
   const inLineup = new Set(Object.values(lineups).flatMap((l) => [...l.rows.flat(), ...l.subs]));
   const players = all.filter((p) => p.minutes > 0 || inLineup.has(p.id)).map((p) => {
     const q = { id: p.id, name: p.name, pos: p.pos, club: p.club, ...extra[p.id] };
@@ -226,17 +240,17 @@ async function centre(id, { lite = false } = {}) {
   // Level ratings go to more goals, then assists, then minutes played.
   const top = players.filter((p) => p.rating).sort(byRating)[0];
   const motm = top ? { id: top.id, final: !!m.finished } : null;
-  return { match: m, motm, simulated, players, lineups, events: inOrder(events), half: told.half, commentary: told.list, stats, momentum, absent: m.finished ? [] : out, scorers, media: news };
+  return { match: m, motm, simulated, entered: !!entered, players, lineups, events: inOrder(events), half: told.half, commentary: told.list, stats, momentum, absent: m.finished ? [] : out, scorers, media: news };
 }
 
 /* ---------- Player of the match ---------- */
 async function pollTimes(id) {
   const pl = EPL.isPl(id) && await EPL.one(id);
   if (EPL.isPl(id) && !(pl && pl.page)) return pl ? { state: 'none', closes: null } : null; // no players to choose from
-  const m = pl ? { ...pl.match, now: new Date() } : (await query(`SELECT f.started, f.finished, f.finished_at, f.status, NOW() AS now FROM public.fixtures f WHERE f.id = $1 AND ${D.SHOWN}`, [id])).rows[0];
+  const m = pl ? { ...pl.match, now: new Date() } : (await query(`SELECT f.started, f.finished, f.finished_at, f.status, COALESCE(to_jsonb(f)->'detail' ? 'live', FALSE) AS entered, NOW() AS now FROM public.fixtures f WHERE f.id = $1 AND ${D.SHOWN}`, [id])).rows[0];
   if (!m) return null;
   // Without a finishing time we cannot tell when to close, so stay closed
-  const mins = !pl && (await D.simulated()) ? POLL_MINUTES_SIMULATED : POLL_MINUTES;
+  const mins = !pl && !m.entered && (await D.simulated()) ? POLL_MINUTES_SIMULATED : POLL_MINUTES;
   const closes = m.finished ? new Date(m.finished_at ? +new Date(m.finished_at) + mins * 60000 : 0) : null;
   const off = ['PST', 'CANC', 'ABD'].includes(m.status);
   return { state: off ? 'none' : !m.started ? 'soon' : closes && closes <= m.now ? 'closed' : 'open', closes };

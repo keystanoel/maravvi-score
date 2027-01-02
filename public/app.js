@@ -192,15 +192,17 @@ async function fantasyPage() {
 }
 
 /* ---------- Alerts ---------- */
-const KIND = { goal: 'Goals', start: 'Kick-off and postponements', end: 'Full time', red: 'Red cards' };
+const KIND = { goal: 'Goals, with half-time and full time', yellow: 'Yellow cards', red: 'Red cards', sub: 'Substitutions', end: 'Half-time and full time' };
+// Choices saved before yellow cards and substitutions existed: everything stays everything, and kick-off is gone
+const myKinds = () => { const k = store.get('kinds', Object.keys(KIND)); return k.includes('start') ? (k.length === 4 ? Object.keys(KIND) : k.filter((x) => x !== 'start')) : k; };
 const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const iOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const currentSub = async () => { if (!canPush) return null; const r = await navigator.serviceWorker.getRegistration(); return r ? r.pushManager.getSubscription() : null; };
 async function alertsPage() {
-  if (!canPush) return `<h1 style="margin-bottom:14px">Goal alerts</h1>${iOS ? note('Add Maravvi Score to your Home Screen first', 'On iPhone, alerts work from the Home Screen app. In Safari, tap Share, then Add to Home Screen. Open it from there and come back to this page.') : note('This browser cannot show alerts', 'Open Maravvi Score in Chrome, Edge or Firefox to turn them on.')}`;
-  const on = !!(await currentSub()), kinds = store.get('kinds', Object.keys(KIND)), all = store.get('all', false), allPl = store.get('allPl', false), two = !!LG.pl;
+  if (!canPush) return `<h1 style="margin-bottom:14px">Match alerts</h1>${iOS ? note('Add Maravvi Score to your Home Screen first', 'On iPhone, alerts work from the Home Screen app. In Safari, tap Share, then Add to Home Screen. Open it from there and come back to this page.') : note('This browser cannot show alerts', 'Open Maravvi Score in Chrome, Edge or Firefox to turn them on.')}`;
+  const on = !!(await currentSub()), kinds = myKinds(), all = store.get('all', false), allPl = store.get('allPl', false), two = !!LG.pl;
   const pick = (lg, name, on, label) => `${two ? `<h3 class="soft" style="margin-bottom:8px">${LEAGUES[lg].name}</h3>` : ''}<div class="card"><label class="check"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span><b>${label}</b></span></label>${Object.values(LG[lg]?.clubs || {}).map((c) => `<label class="check"><input type="checkbox" name="club" value="${c.id}" ${follow.has(c.id) ? 'checked' : ''}>${shirt(c)}<span>${esc(c.name)}</span></label>`).join('')}</div>`;
-  return `<h1>Goal alerts</h1><p class="soft" style="margin:4px 0 16px">Get a notification when something happens, even with the app closed.</p>
+  return `<h1>Match alerts</h1><p class="soft" style="margin:4px 0 16px">Get a notification when something happens, even with the app closed.</p>
     ${Notification.permission === 'denied' ? note('Notifications are blocked', 'Allow notifications for this site in your browser settings, then reload this page.') : ''}
     <form id="alerts"><div class="head"><h2>Tell me about</h2></div><div class="card">${Object.entries(KIND).map(([k, n]) => `<label class="check"><input type="checkbox" name="kind" value="${k}" ${kinds.includes(k) ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div>
     <div class="head"><h2>For these clubs</h2></div>${pick('mw', 'all', all, two ? 'Every FDH Premiership League match' : 'Every match')}${two ? pick('pl', 'allPl', allPl, 'Every Premier League match') : ''}
@@ -222,14 +224,14 @@ async function saveAlerts(form) {
 /** Starring a club later also updates the alerts already switched on. */
 async function syncAlerts() {
   const sub = await currentSub(); if (!sub) return;
-  await api('/alerts', { sub: sub.toJSON(), clubs: [...follow], all: store.get('all', false), allPl: store.get('allPl', false), kinds: store.get('kinds', Object.keys(KIND)) });
+  await api('/alerts', { sub: sub.toJSON(), clubs: [...follow], all: store.get('all', false), allPl: store.get('allPl', false), kinds: myKinds() });
 }
 
 /* ---------- Routing ---------- */
 const missing = () => note('Page not found', 'That match, club or player is not here.', '<a href="/">See all matches</a>');
 const I = (p) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 const NAV = [['/', 'Matches', I('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14M7 10v4M17 10v4"/>')], ['/table', 'Table', I('<path d="M4 6h16M4 12h16M4 18h16"/>')], ['/stats', 'Stats', I('<path d="M5 20v-7M12 20V4M19 20v-11"/>')], ['/clubs', 'Clubs', I('<path d="M12 3 4 6v6c0 5 4 8 8 9 4-1 8-4 8-9V6Z"/>')], ['/fantasy', 'Fantasy', I('<path d="M7 4h10v5a5 5 0 0 1-10 0ZM7 6H4c0 3 1 4 3 4M17 6h3c0 3-1 4-3 4M12 14v4M8 20h8"/>')]];
-const ROUTES = [[/^\/$/, matchesPage, 'Matches', '/'], [/^\/table$/, tablePage, 'Table', '/table'], [/^\/match\/(\d+)$/, matchPage, 'Match', '/'], [/^\/stats$/, statsPage, 'Player stats', '/stats'], [/^\/clubs$/, clubsPage, 'Clubs', '/clubs'], [/^\/club\/(\d+)$/, clubPage, 'Club', '/clubs'], [/^\/player\/(\d+)$/, playerPage, 'Player', '/stats'], [/^\/fantasy$/, fantasyPage, 'Fantasy', '/fantasy'], [/^\/alerts$/, alertsPage, 'Goal alerts', '']];
+const ROUTES = [[/^\/$/, matchesPage, 'Matches', '/'], [/^\/table$/, tablePage, 'Table', '/table'], [/^\/match\/(\d+)$/, matchPage, 'Match', '/'], [/^\/stats$/, statsPage, 'Player stats', '/stats'], [/^\/clubs$/, clubsPage, 'Clubs', '/clubs'], [/^\/club\/(\d+)$/, clubPage, 'Club', '/clubs'], [/^\/player\/(\d+)$/, playerPage, 'Player', '/stats'], [/^\/fantasy$/, fantasyPage, 'Fantasy', '/fantasy'], [/^\/alerts$/, alertsPage, 'Match alerts', '']];
 let turn = 0;
 async function render({ moved = false } = {}) {
   const my = ++turn, url = new URL(location.href);
