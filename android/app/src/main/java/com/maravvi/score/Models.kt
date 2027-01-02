@@ -40,9 +40,16 @@ val OFF = mapOf("PST" to "Postponed", "CANC" to "Cancelled", "ABD" to "Abandoned
 
 @Serializable data class FormGame(val r: String = "d", val m: Int = 0)
 @Serializable data class TableRow(val club: Int, val p: Int = 0, val w: Int = 0, val d: Int = 0, val l: Int = 0, val gf: Int = 0, val ga: Int = 0, val gd: Int = 0, val pts: Int = 0, val form: List<FormGame> = emptyList(), val live: Boolean = false, val pos: Int = 0)
-@Serializable data class Home(val simulated: Boolean = false, val clubs: List<Club> = emptyList(), val matches: List<Match> = emptyList(), val table: List<TableRow> = emptyList(), val tableHome: List<TableRow> = emptyList(), val tableAway: List<TableRow> = emptyList()) {
+/** Premier League ids start at a billion, so an id alone says which league it belongs to. */
+fun isPl(id: Int) = id >= 1_000_000_000
+
+@Serializable data class Home(val league: String = "mw", val late: Boolean = false, val simulated: Boolean = false, val clubs: List<Club> = emptyList(), val matches: List<Match> = emptyList(), val table: List<TableRow> = emptyList(), val tableHome: List<TableRow> = emptyList(), val tableAway: List<TableRow> = emptyList()) {
     private val byId by lazy { clubs.associateBy { it.id } }
     fun club(id: Int) = byId[id] ?: Club(id)
+    val pl get() = league == "pl"
+    val title get() = if (pl) "English Premier League" else "FDH Bank Premiership"
+    /** Places at the top that lead to a continental cup. */
+    val top get() = if (pl) 4 else 3
     val over get() = matches.isNotEmpty() && matches.all { it.finished || it.status == "CANC" || it.status == "ABD" }
 }
 
@@ -69,9 +76,10 @@ val OFF = mapOf("PST" to "Postponed", "CANC" to "Cancelled", "ABD" to "Abandoned
 @Serializable data class Scorer(val id: Int, val name: String, val club: Int = 0, val goals: Int = 0)
 @Serializable data class Media(val id: Int, val title: String = "", val video: String? = null, val image: String? = null, val at: String = "", val match: Int? = null)
 @Serializable data class MatchPage(
-    val match: Match, val motm: Motm? = null, val simulated: Boolean = false, val players: List<MatchPlayer> = emptyList(), val lineups: Lineups = Lineups(), val events: List<Event> = emptyList(), val half: List<Int>? = null,
+    val match: Match, val league: String = "mw", val basic: Boolean = false, val motm: Motm? = null, val simulated: Boolean = false, val players: List<MatchPlayer> = emptyList(), val lineups: Lineups = Lineups(), val events: List<Event> = emptyList(), val half: List<Int>? = null,
     val commentary: List<Event> = emptyList(), val stats: List<JsonArray> = emptyList(), val momentum: List<Double>? = null, val absent: List<Absent> = emptyList(), val scorers: List<Scorer> = emptyList(), val media: List<Media> = emptyList(),
 ) {
+    val pl get() = league == "pl"
     private val byId by lazy { players.associateBy { it.id } }
     fun p(id: Int?) = byId[id]
 }
@@ -112,7 +120,9 @@ val FLAG = mapOf("Malawi" to "🇲🇼", "Zambia" to "🇿🇲", "Zimbabwe" to "
 /** The person's own choices, kept on this phone. */
 object Mine {
     var clubs by mutableStateOf(emptySet<Int>()); private set
-    fun load() { clubs = Net.prefs.getString("follow", "")!!.split(',').mapNotNull { it.toIntOrNull() }.toSet() }
+    var league by mutableStateOf("mw"); private set
+    fun pick(l: String) { league = l; Net.prefs.edit().putString("league", l).apply() }
+    fun load() { league = Net.prefs.getString("league", "mw")!!; clubs = Net.prefs.getString("follow", "")!!.split(',').mapNotNull { it.toIntOrNull() }.toSet() }
     fun set(ids: Set<Int>) { clubs = ids; Net.prefs.edit().putString("follow", ids.joinToString(",")).apply() }
     fun flip(id: Int) = set(if (id in clubs) clubs - id else clubs + id)
 }

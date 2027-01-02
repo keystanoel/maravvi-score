@@ -70,7 +70,7 @@ fun MatchScreen(id: Int) {
     DataPage(res, onPull = { poll.reload(); home.reload() }) { d ->
         val h = home.data ?: Home(); val m = h.matches.find { it.id == id } ?: d.match
         val c = Ctx(h, m, d) { panel = it }
-        item { SimNote(d.simulated); Board(c) }
+        item { LateNote(h); SimNote(d.simulated); Board(c) }
         item {
             Row(Modifier.padding(vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
                 Btn("Share", Modifier.weight(1f), icon = Icons.share) {
@@ -152,7 +152,8 @@ private fun DetailsTab(c: Ctx, poll: Res<Poll>) {
     Vote(c, poll)
     Momentum(c)
     if (m.started) {
-        if (d.events.isEmpty()) { Spacer(Modifier.height(14.dp)); Note("No events yet", "Goals, cards and substitutions appear here as they are reported.") }
+        if (d.basic) { Spacer(Modifier.height(14.dp)); Note("Score only", "Scorers, cards and line-ups are not available for this match.") }
+        else if (d.events.isEmpty()) { Spacer(Modifier.height(14.dp)); Note("No events yet", "Goals, cards and substitutions appear here as they are reported.") }
         else {
             val (one, two) = d.events.partition { (it.min ?: 0) <= 45 }; val half = d.half
             Half(c, "First half", half?.joinToString("–") ?: "", one, "No goals, cards or changes.")
@@ -239,7 +240,7 @@ private fun Clubs2(c: Ctx) = Row(Modifier.fillMaxWidth().padding(bottom = 6.dp),
 @Composable
 private fun Momentum(c: Ctx) {
     val v = c.d.momentum
-    if (v.isNullOrEmpty()) { if (c.m.started) { Head("Match momentum"); Box1(pad = 16.dp) { Soft("The results feed does not supply momentum for this match.", size = 14.sp) } }; return }
+    if (v.isNullOrEmpty()) { if (c.m.started && !c.d.pl) { Head("Match momentum"); Box1(pad = 16.dp) { Soft("The results feed does not supply momentum for this match.", size = 14.sp) } }; return }
     Head("Match momentum")
     Box1(pad = 14.dp) {
         Clubs2(c)
@@ -260,6 +261,7 @@ private fun Momentum(c: Ctx) {
 
 @Composable
 private fun Commentary(c: Ctx) {
+    if (c.d.basic) { Note("No commentary", "Match events are not available for this match."); return }
     if (c.d.commentary.isEmpty()) { Note("Commentary starts at kick-off", fmt(c.m.kickoff, "EEEE d MMMM, HH:mm")); return }
     Rows(c.d.commentary) { e ->
         val big = e.goal || e.kind == "red" || e.kind == "whistle"
@@ -293,8 +295,8 @@ private fun LineupTab(c: Ctx) {
     var view by rememberSaveable { mutableStateOf("pitch") }; var show by rememberSaveable { mutableStateOf("rating") }
     if (home != null && away != null && home.rows.isNotEmpty() && away.rows.isNotEmpty()) {
         if (home.expected) Tip("Expected line-ups. Confirmed line-ups appear 1 hour before kick-off, at ${hhmm(instant(m.kickoff).minusSeconds(3600).toString())}.") else if (!started) Tip("Confirmed line-ups.", pal.win)
-        Chips(listOf("pitch" to "Pitch", "list" to "Player list"), view) { view = it; if (it == "pitch" && SHOW.none { s -> s.first == show }) show = "rating" }
-        Chips(SHOW, show) { show = it }
+        Chips(listOf("pitch" to "Pitch", "list" to "Player list"), view) { view = it; if (it == "pitch" && (c.d.pl || SHOW.none { s -> s.first == show })) show = "rating" }
+        if (!c.d.pl) Chips(SHOW, show) { show = it }
         val why = when (show) {
             "rating" -> if (started) "" else "Before kick-off: each player's average rating this season."
             "fantasy" -> if (started) "Fantasy points scored in this match." else "Fantasy price."
@@ -311,7 +313,8 @@ private fun LineupTab(c: Ctx) {
             if (ps.isEmpty()) Note("Nothing to show yet", "Players appear here once the line-ups are out.")
             else Rows(ps) { p -> Item({ c.open(p.id) }) { Shirt(c.h.club(p.club)); Column(Modifier.weight(1f), Arrangement.spacedBy(5.dp)) { Text(p.name + if (p.id == c.top) " ★" else ""); if (!words) Bar(((value(p, show, started) ?: 0.0) / max).toFloat(), if (p.club == m.home) pal.home else pal.away) }; H(shown(p, show, started), 17.sp) } }
         } else Shareable("${c.home.name} v ${c.away.name}, line-ups", "$SITE/match/${m.id}?tab=lineups", if (c.d.simulated) "Simulated season, not real results" else "") { PitchView(c, home, away, show) }
-    } else Note("Line-ups not announced", "They appear here when the clubs name their teams, about 1 hour before kick-off.")
+    } else if (c.d.basic) Note("Line-ups not available", "The results service does not supply them for this match.")
+    else Note("Line-ups not announced", "They appear here when the clubs name their teams, about 1 hour before kick-off.")
 
     if (home != null || away != null) {
         Head("Coaches and substitutes")
@@ -326,7 +329,7 @@ private fun LineupTab(c: Ctx) {
             }
         }
     }
-    if (!m.finished) {
+    if (!m.finished && !c.d.pl) {
         val n = nav; Head("Injuries and suspensions")
         listOf(m.home, m.away).forEach { id ->
             val ps = c.d.absent.filter { it.club == id }.sortedBy { "isud".indexOf(it.status) }
@@ -429,7 +432,7 @@ private fun H2h(c: Ctx) {
         }
         "goals" -> if (c.d.scorers.isEmpty()) Note("No goals between them yet", "Scorers from this season's meetings are listed here.") else listOf(m.home, m.away).forEach { id ->
             Head(h.club(id).name, plural(played.sumOf { it.score(id).first }, "goal")); val s = c.d.scorers.filter { it.club == id }
-            if (s.isEmpty()) Box1(pad = 14.dp) { Soft("No scorers.") } else Rows(s) { x -> Item({ n.go("player/${x.id}") }) { Text(x.name, Modifier.weight(1f)); H("${x.goals}", 19.sp) } }
+            if (s.isEmpty()) Box1(pad = 14.dp) { Soft("No scorers.") } else Rows(s) { x -> Item(if (c.d.pl) null else ({ n.go("player/${x.id}") })) { Text(x.name, Modifier.weight(1f)); H("${x.goals}", 19.sp) } }
         }
         else -> listOf(m.home, m.away).forEach { id ->
             val list = done.filter { it.has(id) }.sortedWith(newest).take(5) + h.matches.filter { it.has(id) && !it.finished && it.id != m.id }.take(3)
@@ -476,7 +479,7 @@ private fun PlayerPanel(c: Ctx, id: Int, onOpen: (Int) -> Unit, onClose: () -> U
 private fun PanelBody(c: Ctx, p: MatchPlayer, modifier: Modifier, onProfile: () -> Unit) {
     var compare by remember { mutableStateOf(false) }; var other by remember { mutableStateOf<Int?>(null) }
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Btn("View profile", Modifier.weight(1f), onClick = onProfile); Btn("Compare", Modifier.weight(1f), main = compare) { compare = !compare } }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { if (!c.d.pl) Btn("View profile", Modifier.weight(1f), onClick = onProfile); Btn("Compare", Modifier.weight(1f), main = compare) { compare = !compare } }
         Spacer(Modifier.height(14.dp))
         if (compare) {
             val mates = listOf(c.m.home, c.m.away).flatMap { t -> c.d.players.filter { it.club == t && it.id != p.id && (p.minutes == 0 || it.minutes > 0) } }
@@ -500,8 +503,8 @@ private fun PanelBody(c: Ctx, p: MatchPlayer, modifier: Modifier, onProfile: () 
             H("${p.minutes}'", 20.sp, Modifier.padding(start = 12.dp))
         }
         Soft((if (subOn != null) "Came on ${subOn.at}" else "Started") + (if (subOff != null) ", went off ${subOff.at}" else if (p.red > 0) ", sent off" else if (c.m.finished) ", played to the end" else "") + ".", Modifier.padding(top = 6.dp))
-        H("Heatmap", 18.sp, Modifier.padding(top = 18.dp, bottom = 8.dp))
-        if (p.heat.isNullOrEmpty()) Soft("The results feed does not supply player positions, so there is no heatmap for this match.") else { Heat(p.heat, p.name); Soft("Attacking left to right.", Modifier.padding(top = 6.dp)) }
+        if (!c.d.pl) H("Heatmap", 18.sp, Modifier.padding(top = 18.dp, bottom = 8.dp))
+        if (c.d.pl) Unit else if (p.heat.isNullOrEmpty()) Soft("The results feed does not supply player positions, so there is no heatmap for this match.") else { Heat(p.heat, p.name); Soft("Attacking left to right.", Modifier.padding(top = 6.dp)) }
         if (p.rating != null) {
             H("Rating breakdown", 18.sp, Modifier.padding(top = 18.dp, bottom = 8.dp))
             Box1 {

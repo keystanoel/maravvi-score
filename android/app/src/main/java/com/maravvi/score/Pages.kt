@@ -91,14 +91,26 @@ fun Star(id: Int, name: String) {
     IconButton({ Mine.flip(id); Alerts.sync(ctx) }) { Icon(if (on) Icons.starOn else Icons.star, if (on) "Stop following $name" else "Follow $name", tint = if (on) pal.main else pal.soft) }
 }
 
+/** Switch between the two leagues. Not there while the server has only one. */
+@Composable
+fun LeagueBar(h: Home) {
+    val pl = LocalPl.current.data ?: return
+    if (pl.matches.isEmpty()) return
+    val live = pl.matches.count { it.live }
+    Chips(listOf("mw" to "Malawi", "pl" to "Premier League" + if (live > 0) " · $live live" else ""), h.league) { Mine.pick(it) }
+}
+
+@Composable
+fun LateNote(h: Home?) { if (h?.late == true) Soft("Premier League scores come from football-data.org and can arrive late.", Modifier.padding(bottom = 12.dp)) }
+
 /* ---------- Matches ---------- */
 
 @Composable
 fun MatchesPage() {
     val res = LocalHome.current
-    var picked by rememberSaveable { mutableStateOf<String?>(null) }
+    var picked by rememberSaveable(Mine.league) { mutableStateOf<String?>(null) }
     DataPage(res) { h ->
-        item { SimNote(h.simulated) }
+        item { LeagueBar(h); LateNote(h); SimNote(h.simulated) }
         if (h.matches.isEmpty()) { item { Note("No matches yet", "The schedule appears here as soon as it is ready.") }; return@DataPage }
         val days = h.matches.groupBy { it.day }.toSortedMap(); val keys = days.keys.toList(); val now = today()
         val pick = picked?.let { LocalDate.parse(it) }?.takeIf { it in days } ?: now.takeIf { it in days } ?: keys.firstOrNull { it > now } ?: keys.last()
@@ -145,7 +157,7 @@ fun LeagueTable(h: Home, rows: List<TableRow>, full: Boolean = true, mark: Set<I
     Box1 {
         Grid(cols, rows.size, 1, 126.dp, onRow = { n.go("club/${rows[it].club}") },
             rowColor = { val r = rows[it]; if (r.club in mark) picked else if (r.live) live else if (mark.isEmpty() && r.club in Mine.clubs) mine else Color.Transparent },
-            edge = { val r = rows[it]; if (!zoned) Color.Transparent else if (r.pos <= 3) caf else if (r.pos > h.table.size - 3) rel else Color.Transparent }) { i, c ->
+            edge = { val r = rows[it]; if (!zoned) Color.Transparent else if (r.pos <= h.top) caf else if (r.pos > h.table.size - 3) rel else Color.Transparent }) { i, c ->
             val r = rows[i]
             when (cols[c].name) {
                 "#" -> Text("${r.pos}")
@@ -159,18 +171,18 @@ fun LeagueTable(h: Home, rows: List<TableRow>, full: Boolean = true, mark: Set<I
             }
         }
     }
-    if (zoned && full) Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(14.dp)) { Key(caf, "Top 3: CAF places"); Key(rel, "Bottom 3: relegation") }
+    if (zoned && full) Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(14.dp)) { Key(caf, if (h.pl) "Top 4: Champions League" else "Top 3: CAF places"); Key(rel, "Bottom 3: relegation") }
 }
 
 @Composable
 fun TablePage() {
     val res = LocalHome.current; var by by rememberSaveable { mutableStateOf("all") }
     DataPage(res) { h ->
-        item { H("Table", 28.sp, Modifier.padding(bottom = 12.dp)); SimNote(h.simulated) }
+        item { H("Table", 28.sp, Modifier.padding(bottom = 12.dp)); LeagueBar(h); LateNote(h); SimNote(h.simulated) }
         if (h.table.isEmpty()) { item { Note("No matches yet", "The table appears once the schedule is ready.") }; return@DataPage }
         item {
             Chips(listOf("all" to "All", "home" to "Home", "away" to "Away"), by) { by = it }
-            Shareable("FDH Bank Premiership table", "$SITE/table", if (h.simulated) "Simulated season, not real results" else "") { LeagueTable(h, when (by) { "home" -> h.tableHome; "away" -> h.tableAway; else -> h.table }) }
+            Shareable("${h.title} table", "$SITE/table" + if (h.pl) "?league=pl" else "", if (h.simulated) "Simulated season, not real results" else "") { LeagueTable(h, when (by) { "home" -> h.tableHome; "away" -> h.tableAway; else -> h.table }) }
             if (h.table.any { it.live }) Soft("Highlighted clubs are playing now. Their points count the score as it stands.")
         }
     }
@@ -182,7 +194,7 @@ private class Board(val name: String, val what: String, val of: (PlayerStat) -> 
 private val BOARDS = linkedMapOf("goals" to Board("Goals", "goals") { it.goals }, "assists" to Board("Assists", "assists") { it.assists }, "clean_sheets" to Board("Clean sheets", "clean sheets") { it.clean_sheets }, "saves" to Board("Saves", "saves") { it.saves }, "yellow" to Board("Yellow cards", "yellow cards") { it.yellow }, "red" to Board("Red cards", "red cards") { it.red })
 
 @Composable
-fun PlayerRow(h: Home?, rank: String, club: Int, name: String, sub: String, value: String, onClick: () -> Unit) = Item(onClick) {
+fun PlayerRow(h: Home?, rank: String, club: Int, name: String, sub: String, value: String, onClick: (() -> Unit)?) = Item(onClick) {
     if (rank.isNotEmpty()) H(rank, 16.sp, Modifier.width(30.dp), color = pal.soft, weight = FontWeight.SemiBold)
     if (h != null) Shirt(h.club(club))
     Column(Modifier.weight(1f)) { B(name); if (sub.isNotEmpty()) Soft(sub) }
@@ -192,22 +204,25 @@ fun PlayerRow(h: Home?, rank: String, club: Int, name: String, sub: String, valu
 @Composable
 fun StatsPage() {
     val n = nav; val h = LocalHome.current.data
-    val res = rememberRes<List<PlayerStat>>("/stats", LocalTick.current)
+    val pl = h?.pl == true
+    val res = rememberRes<List<PlayerStat>>(if (pl) "/pl/stats" else "/stats", LocalTick.current)
     val all = rememberRes<List<Named>>("/players")
-    var by by rememberSaveable { mutableStateOf("goals") }; var q by rememberSaveable { mutableStateOf("") }
+    var by0 by rememberSaveable { mutableStateOf("goals") }; var q by rememberSaveable { mutableStateOf("") }
     DataPage(res) { list ->
-        val b = BOARDS[by]!!
-        item { H("Player stats", 28.sp, Modifier.padding(bottom = 12.dp)); SearchField(q, "Find a player") { q = it }; Spacer(Modifier.height(12.dp)) }
-        if (q.isNotBlank()) {
+        // The Premier League service may not send every figure: offer only the lists that have something in them
+        val boards = BOARDS.filter { (k, x) -> !pl || k == "goals" || list.any { x.of(it) > 0 } }
+        val by = by0.takeIf { it in boards } ?: "goals"; val b = BOARDS[by]!!
+        item { H("Player stats", 28.sp, Modifier.padding(bottom = 12.dp)); if (h != null) LeagueBar(h); if (!pl) SearchField(q, "Find a player") { q = it }; Spacer(Modifier.height(12.dp)) }
+        if (q.isNotBlank() && !pl) {
             val hit = all.data.orEmpty().filter { it.name.contains(q.trim(), true) }.take(30)
             item { if (hit.isEmpty()) Note("No player found", "Check the spelling, or try the last name only.") else Rows(hit) { p -> PlayerRow(h, p.pos, p.club, p.name, h?.club(p.club)?.name ?: "", "") { n.go("player/${p.id}") } } }
             return@DataPage
         }
-        item { Chips(BOARDS.map { it.key to it.value.name }, by) { by = it } }
+        item { Chips(boards.map { it.key to it.value.name }, by) { by0 = it } }
         val top = list.filter { b.of(it) > 0 && (by != "clean_sheets" || it.pos == "GK" || it.pos == "DEF") }.sortedWith(compareByDescending<PlayerStat> { b.of(it) }.thenBy { it.minutes }.thenBy { it.name }).take(25)
         item {
             if (top.isEmpty()) Note("No ${b.what} recorded", "This list fills in as match details arrive.")
-            else Shareable("Player stats, ${b.name.lowercase()}", "$SITE/stats?by=$by") { Rows(top.map { p -> p to (1 + top.count { b.of(it) > b.of(p) }) }) { (p, r) -> PlayerRow(h, "$r", p.club, p.name, "${h?.club(p.club)?.name ?: ""} · ${plural(p.apps, "match", "matches")}", "${b.of(p)}") { n.go("player/${p.id}") } } }
+            else Shareable("Player stats, ${b.name.lowercase()}", "$SITE/stats?by=$by" + if (pl) "&league=pl" else "") { Rows(top.map { p -> p to (1 + top.count { b.of(it) > b.of(p) }) }) { (p, r) -> PlayerRow(h, "$r", p.club, p.name, "${h?.club(p.club)?.name ?: ""} · ${plural(p.apps, "match", "matches")}", "${b.of(p)}", if (pl) null else ({ n.go("player/${p.id}") })) } }
         }
     }
 }
@@ -218,7 +233,7 @@ fun StatsPage() {
 fun ClubsPage() {
     val n = nav
     DataPage(LocalHome.current) { h ->
-        item { H("Clubs", 28.sp); Soft("Star your clubs to see their matches first.", Modifier.padding(top = 4.dp, bottom = 14.dp), 15.sp) }
+        item { H("Clubs", 28.sp); Soft("Star your clubs to see their matches first.", Modifier.padding(top = 4.dp, bottom = 14.dp), 15.sp); LeagueBar(h) }
         item { if (h.clubs.isEmpty()) Note("No clubs yet", "They appear here as soon as the season is ready.") else Rows(h.clubs) { c -> Item({ n.go("club/${c.id}") }) { Shirt(c, 30.dp); B(c.name, Modifier.weight(1f)); Star(c.id, c.name) } } }
     }
 }
@@ -239,7 +254,7 @@ fun ClubPage(id: Int) {
         item {
             Head("Squad"); val s = squad.data
             if (s == null) Soft(squad.error?.message ?: "Loading…") else if (s.isEmpty()) Note("Squad not available", "Players appear once the feed sends this club's squad.")
-            else Rows(s) { p -> Item({ n.go("player/${p.id}") }) { H(p.pos, 15.sp, Modifier.width(36.dp), color = pal.soft); Text(p.name, Modifier.weight(1f)); Soft("${plural(p.apps, "match", "matches")}, ${plural(p.goals, "goal")}") } }
+            else Rows(s) { p -> Item(if (h.pl) null else ({ n.go("player/${p.id}") })) { H(p.pos, 15.sp, Modifier.width(36.dp), color = pal.soft); Text(p.name, Modifier.weight(1f)); Soft("${plural(p.apps, "match", "matches")}, ${plural(p.goals, "goal")}") } }
         }
     }
 }
@@ -277,8 +292,8 @@ fun FantasyPage() {
 fun AlertsPage() {
     val ctx = LocalContext.current; val home = LocalHome.current
     var on by remember { mutableStateOf(Alerts.on) }; var ok by remember { mutableStateOf(Alerts.allowed(ctx)) }
-    var kinds by remember { mutableStateOf(Alerts.kinds) }; var all by remember { mutableStateOf(Alerts.all) }; var clubs by remember { mutableStateOf(Mine.clubs) }
-    val save = { Mine.set(clubs); Alerts.turnOn(ctx, all, kinds); on = true; toast(ctx, "Alerts saved.") }
+    var kinds by remember { mutableStateOf(Alerts.kinds) }; var all by remember { mutableStateOf(Alerts.all) }; var allPl by remember { mutableStateOf(Alerts.allPl) }; val pl = LocalPl.current.data?.takeIf { it.matches.isNotEmpty() }; var clubs by remember { mutableStateOf(Mine.clubs) }
+    val save = { Mine.set(clubs); Alerts.turnOn(ctx, all, allPl, kinds); on = true; toast(ctx, "Alerts saved.") }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> ok = yes; if (yes) save() else toast(ctx, "Notifications were not allowed.") }
     DataPage(home) { h ->
         item { Text("Get a notification when something happens, even with the app closed.", color = pal.soft) }
@@ -287,15 +302,20 @@ fun AlertsPage() {
         item { Head("Tell me about"); Rows(Alerts.KINDS) { (k, n) -> Check(n, k in kinds) { kinds = if (it) kinds + k else kinds - k } } }
         item {
             Head("For these clubs")
-            Box1 {
-                Check("Every match", all, bold = true) { all = it }
-                h.clubs.forEach { c -> Line(); Check(c.name, c.id in clubs, c) { clubs = if (it) clubs + c.id else clubs - c.id } }
+            val group: @Composable (Home, String, Boolean, (Boolean) -> Unit) -> Unit = { x, every, now, set ->
+                if (pl != null) Soft(x.title, Modifier.padding(top = 4.dp, bottom = 6.dp), 15.sp, weight = FontWeight.Bold)
+                Box1(Modifier.padding(bottom = 12.dp)) {
+                    Check(every, now, bold = true, onChange = set)
+                    x.clubs.forEach { c -> Line(); Check(c.name, c.id in clubs, c) { clubs = if (it) clubs + c.id else clubs - c.id } }
+                }
             }
+            group(h, if (pl != null) "Every Malawi match" else "Every match", all) { all = it }
+            if (pl != null) { LateNote(pl); group(pl, "Every Premier League match", allPl) { allPl = it } }
         }
         item {
             Row(Modifier.padding(top = 16.dp), Arrangement.spacedBy(8.dp)) {
                 Btn(if (on) "Save changes" else "Turn on alerts", Modifier.weight(1f), main = true) {
-                    if (kinds.isEmpty()) toast(ctx, "Choose at least one kind of alert.") else if (!all && clubs.isEmpty()) toast(ctx, "Choose a club, or every match.")
+                    if (kinds.isEmpty()) toast(ctx, "Choose at least one kind of alert.") else if (!all && !allPl && clubs.isEmpty()) toast(ctx, "Choose a club, or every match.")
                     else if (!Alerts.allowed(ctx) && Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else save()
                 }
                 if (on) Btn("Turn off alerts", Modifier.weight(1f)) { Alerts.turnOff(ctx); on = false; toast(ctx, "Alerts are off.") }

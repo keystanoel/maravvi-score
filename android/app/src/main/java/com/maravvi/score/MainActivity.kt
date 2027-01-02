@@ -95,6 +95,8 @@ val Barlow = FontFamily(Font(R.font.barlow_semibold, FontWeight.SemiBold), Font(
 
 /** The season as last sent by the server; every page reads from it. */
 val LocalHome = staticCompositionLocalOf<Res<Home>> { error("no home") }
+/** The Premier League, empty while the server does not offer it. */
+val LocalPl = staticCompositionLocalOf<Res<Home>> { error("no league") }
 /** Goes up each time the server says something changed. */
 val LocalTick = staticCompositionLocalOf { 0 }
 
@@ -105,13 +107,13 @@ fun ScoreRoot(first: String, asked: String? = null, onAsked: () -> Unit = {}) {
         var tick by remember { mutableIntStateOf(0) }
         LaunchedEffect(asked) { if (asked != null) { n.go(asked); onAsked() } }
         Live { tick++ }
-        val home = rememberRes<Home>("/home", tick)
-        CompositionLocalProvider(LocalNav provides n, LocalHome provides home, LocalTick provides tick) {
+        val home = rememberRes<Home>("/home", tick); val pl = rememberRes<Home>("/pl/home", tick)
+        CompositionLocalProvider(LocalNav provides n, LocalHome provides home, LocalPl provides pl, LocalTick provides tick) {
             val root = n.now.substringBefore('/')
             val tab = when (root) { "match", "" -> ""; "table" -> "table"; "stats", "player" -> "stats"; "clubs", "club" -> "clubs"; "fantasy" -> "fantasy"; else -> "-" }
             Column(Modifier.fillMaxSize().background(pal.bg)) {
                 val top = n.stack.size > 1 && root !in setOf("", "table", "stats", "clubs", "fantasy")
-                TopBar(when (root) { "match" -> "Match"; "player" -> "Player"; "club" -> "Club"; "alerts" -> "Goal alerts"; else -> "Maravvi Score" }, if (top) "" else "FDH Bank Premiership", top, { Image(painterResource(R.drawable.logo), null, Modifier.size(34.dp)) }) {
+                TopBar(when (root) { "match" -> "Match"; "player" -> "Player"; "club" -> "Club"; "alerts" -> "Goal alerts"; else -> "Maravvi Score" }, if (top) "" else if (root != "fantasy" && showsPl(emptyList())) "English Premier League" else "FDH Bank Premiership", top, { Image(painterResource(R.drawable.logo), null, Modifier.size(34.dp)) }) {
                     if (root != "alerts") IconButton({ n.go("alerts") }) { Icon(Icons.bell, "Goal alerts") }
                 }
                 Box(Modifier.weight(1f).windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(WindowInsetsSides.Horizontal))) { Pages(n) { a -> ScorePage(a) } }
@@ -121,8 +123,21 @@ fun ScoreRoot(first: String, asked: String? = null, onAsked: () -> Unit = {}) {
     }
 }
 
+/** The page's own id decides the league; the main pages follow the person's choice. */
+@Composable
+private fun showsPl(a: List<String>): Boolean {
+    val id = a.getOrNull(1)?.toIntOrNull()
+    return if (id != null) isPl(id) else Mine.league == "pl" && !LocalPl.current.data?.matches.isNullOrEmpty()
+}
+
 @Composable
 fun ScorePage(a: List<String>) {
+    val pl = a[0] != "alerts" && a[0] != "fantasy" && showsPl(a)
+    CompositionLocalProvider(LocalHome provides if (pl) LocalPl.current else LocalHome.current) { OnePage(a) }
+}
+
+@Composable
+private fun OnePage(a: List<String>) {
     val id = a.getOrNull(1)?.toIntOrNull()
     when (a[0]) {
         "table" -> TablePage()

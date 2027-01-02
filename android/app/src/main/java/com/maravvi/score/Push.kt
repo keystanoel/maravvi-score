@@ -62,6 +62,7 @@ object Alerts {
 
     val on get() = p.getBoolean("alerts", false)
     val all get() = p.getBoolean("alertsAll", false)
+    val allPl get() = p.getBoolean("alertsAllPl", false)
     val kinds get() = p.getString("alertKinds", KINDS.joinToString(",") { it.first })!!.split(',').filter { it.isNotEmpty() }.toSet()
     /** True once Play services has given this app an address of its own. */
     val direct get() = p.getString("pushToken", null) != null
@@ -69,8 +70,8 @@ object Alerts {
     fun hasPlay(ctx: Context) = runCatching { ctx.packageManager.getPackageInfo(GMS, 0); true }.getOrDefault(false)
     fun allowed(ctx: Context) = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    fun turnOn(ctx: Context, all: Boolean, kinds: Set<String>) {
-        p.edit().putBoolean("alerts", true).putBoolean("alertsAll", all).putString("alertKinds", kinds.joinToString(",")).apply()
+    fun turnOn(ctx: Context, all: Boolean, allPl: Boolean, kinds: Set<String>) {
+        p.edit().putBoolean("alerts", true).putBoolean("alertsAll", all).putBoolean("alertsAllPl", allPl).putString("alertKinds", kinds.joinToString(",")).apply()
         sync(ctx)
     }
 
@@ -118,7 +119,7 @@ object Alerts {
         val body = buildJsonObject {
             putJsonObject("sub") { put("endpoint", ENDPOINT + token); putJsonObject("keys") { put("p256dh", keys.publicText); put("auth", keys.authText) } }
             putJsonArray("clubs") { Mine.clubs.forEach { add(it) } }
-            put("all", all)
+            put("all", all); put("allPl", allPl)
             putJsonArray("kinds") { kinds.forEach { add(it) } }
         }
         Net.post("/alerts", body)
@@ -230,10 +231,11 @@ class ScoresWork(ctx: Context, w: WorkerParameters) : CoroutineWorker(ctx, w) {
     override suspend fun doWork(): Result = try {
         Net.init(applicationContext, BuildConfig.SERVER); Mine.load()
         if (Alerts.on && !Alerts.direct) {
-            val h = Net.fetch<Home>("/home")
+            val mw = Net.fetch<Home>("/home")
+            val pl = if (Alerts.allPl || Mine.clubs.any(::isPl)) runCatching { Net.fetch<Home>("/pl/home") }.getOrNull() else null
             val seen = Net.prefs.getString("seen", "")!!.split(';').filter { it.isNotEmpty() }.associate { s -> s.split(',').let { it[0].toInt() to it.drop(1) } }
-            val near = h.matches.filter { it.day in today().minusDays(1)..today() }
-            for (m in near) if (Alerts.all || m.home in Mine.clubs || m.away in Mine.clubs) seen[m.id]?.let { was -> news(h, m, was)?.let { Alerts.show(applicationContext, it) } }
+            val near = (mw.matches + pl?.matches.orEmpty()).filter { it.day in today().minusDays(1)..today() }
+            for (m in near) if ((if (isPl(m.id)) Alerts.allPl else Alerts.all) || m.home in Mine.clubs || m.away in Mine.clubs) seen[m.id]?.let { was -> news(if (isPl(m.id)) pl!! else mw, m, was)?.let { Alerts.show(applicationContext, it) } }
             Net.prefs.edit().putString("seen", near.joinToString(";") { "${it.id},${it.started},${it.finished},${it.hs ?: 0},${it.`as` ?: 0}" }).apply()
         }
         Result.success()
