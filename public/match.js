@@ -4,6 +4,7 @@ export default function setup(ctx) {
   const ui = { show: 'rating', lineup: 'pitch', side: 'home', stat: 'rating', table: 'table', h2h: 'meetings', about: 'home' };
   let cur = null, poll = null, keep = false, open = null, versus = null;
   const TABS = [['details', 'Details'], ['commentary', 'Commentary'], ['lineups', 'Line-ups'], ['stats', 'Statistics'], ['standings', 'Standings'], ['h2h', 'H2H'], ['media', 'Media']];
+  const pl = () => cur.league === 'pl';
   const P = (id) => cur.players.find((p) => p.id === id);
   const short = (n) => { const w = String(n).split(' '); return w.length > 1 ? w.slice(1).join(' ') : n; };
   const chips = (key, opts) => `<div class="chips" role="group">${opts.map(([v, n]) => `<button data-ui="${key}:${v}" aria-pressed="${ui[key] === v}">${n}</button>`).join('')}</div>`;
@@ -18,7 +19,7 @@ export default function setup(ctx) {
 
   /* ---------- Details ---------- */
   function momentum(m) {
-    if (!cur.momentum) return m.started ? `${head('Match momentum')}${note('Not available', 'The results feed does not supply momentum for this match.')}` : '';
+    if (!cur.momentum) return m.started && !pl() ? `${head('Match momentum')}${note('Not available', 'The results feed does not supply momentum for this match.')}` : '';
     const bars = cur.momentum.map((v, i) => `<rect x="${i * 4 + (i >= 45 ? 8 : 0)}" y="${v >= 0 ? 50 - v * 0.42 : 50}" width="3" height="${Math.max(1, Math.abs(v) * 0.42)}" class="${v >= 0 ? 'mh' : 'ma'}"/>`).join('');
     const x = (n) => (n - 1) * 4 + (n > 45 ? 8 : 0) + 1.5;
     const goals = cur.events.filter((e) => ['goal', 'pen', 'own'].includes(e.kind)).map((e) => `<circle cx="${x(e.min)}" cy="${e.side === 'home' ? 4 : 96}" r="4" class="mg"/>`).join('');
@@ -35,6 +36,7 @@ export default function setup(ctx) {
   }
   function halves(m) {
     if (!m.started) return '';
+    if (cur.basic) return note('Score only', 'Scorers, cards and line-ups are not available for this match.');
     if (!cur.events.length) return note('No events yet', 'Goals, cards and substitutions appear here as they are reported.');
     const one = cur.events.filter((e) => e.min <= 45), two = cur.events.filter((e) => e.min > 45);
     const block = (t, r, es, none) => `${head(t, r)}<div class="card">${es.map(eventRow).join('') || `<div class="note">${none}</div>`}</div>`;
@@ -64,6 +66,7 @@ export default function setup(ctx) {
 
   /* ---------- Commentary ---------- */
   function commentary(m) {
+    if (cur.basic) return note('No commentary', 'Match events are not available for this match.');
     if (!cur.commentary.length) return note('Commentary starts at kick-off', `${fmt(m.kickoff, { weekday: 'long', day: 'numeric', month: 'long' })}, ${time(m.kickoff)}`);
     return `<div class="card">${cur.commentary.map((c) => `<div class="cm ${['goal', 'pen', 'own', 'red', 'whistle'].includes(c.kind) ? 'big' : ''}"><span class="min">${c.min ? min(c) : ''}</span><span class="ic" aria-hidden="true">${ICON[c.kind] || ''}</span><span>${esc(c.text)}</span></div>`).join('')}</div>`;
   }
@@ -71,7 +74,7 @@ export default function setup(ctx) {
   /* ---------- Line-ups ---------- */
   const marks = (p) => `${'⚽'.repeat(Math.min(3, p.goals))}${p.yellow ? '<span class="yc"></span>' : ''}${p.red ? '<span class="rc"></span>' : ''}${cur.events.some((e) => e.kind === 'sub' && e.out === p.id) ? '<span class="off">↓</span>' : ''}${cur.events.some((e) => e.kind === 'sub' && e.in === p.id) ? '<span class="in">↑</span>' : ''}`;
   function pitch(m) {
-    if (!SHOW.some(([x]) => x === ui.show)) ui.show = 'rating';
+    if (!shows().some(([x]) => x === ui.show)) ui.show = 'rating';
     const half = (side) => {
       const l = cur.lineups[side], n = l.rows.length;
       return l.rows.map((row, i) => { const y = ((i + 0.55) / n) * 48; return row.map((id, k) => { const p = P(id); if (!p) return ''; const x = ((k + 0.5) / row.length) * 100;
@@ -82,6 +85,8 @@ export default function setup(ctx) {
   /* What each player shows: the same choice for the pitch and the list */
   const FLAG = { Malawi: '🇲🇼', Zambia: '🇿🇲', Zimbabwe: '🇿🇼', Mozambique: '🇲🇿', Tanzania: '🇹🇿', 'South Africa': '🇿🇦', Nigeria: '🇳🇬', 'DR Congo': '🇨🇩', Burundi: '🇧🇮' };
   const SHOW = [['rating', 'Ratings'], ['height', 'Height'], ['age', 'Age'], ['nationality', 'Nationality'], ['distance', 'Distance covered'], ['value', 'Market value'], ['fantasy', 'Fantasy']];
+  // Premier League players have ratings and match figures only
+  const shows = () => (pl() ? SHOW.slice(0, 1) : SHOW);
   const LIST = [...SHOW, ['minutes', 'Minutes'], ['goals', 'Goals'], ['assists', 'Assists'], ['shots', 'Shots'], ['passes', 'Passes'], ['tackles', 'Tackles'], ['saves', 'Saves'], ['fouls', 'Fouls']];
   const started = () => cur.match.started;
   const val = (p, k) => ({ rating: started() ? p.rating?.total : p.avg, height: p.bio?.height, age: p.bio?.age, nationality: p.bio?.nationality, distance: p.stats?.distance, value: p.bio?.value,
@@ -91,7 +96,7 @@ export default function setup(ctx) {
   const tag = (p) => { const k = ui.show; if (k === 'rating') { const v = val(p, k); return v == null ? '' : `<b class="rt ${rateCls(v)} ${started() ? '' : 'avg'}">${v.toFixed(1)}</b>`; } const t = text(p, k); return t === '–' ? '' : `<b class="tg ${k === 'nationality' ? 'fl' : ''}">${t}</b>`; };
   const WHY = { rating: () => (started() ? '' : 'Before kick-off: each player’s average rating this season.'), fantasy: () => (started() ? 'Fantasy points scored in this match.' : 'Fantasy price.'), distance: () => (cur.players.some((p) => p.stats?.distance != null) ? 'Kilometres run in this match.' : started() ? 'The results feed does not supply distance covered.' : 'Distance covered appears once the match starts.'),
     value: () => (cur.simulated ? 'Market value going into this match.' : ''), height: () => '', age: () => '', nationality: () => '' };
-  const showChips = () => `<div class="chips tight" role="group" aria-label="Show on players">${SHOW.map(([v, n]) => `<button data-ui="show:${v}" aria-pressed="${v === ui.show}">${n}</button>`).join('')}</div>${WHY[ui.show]() ? `<p class="soft sm">${WHY[ui.show]()}</p>` : ''}${!cur.simulated && ['height', 'age', 'nationality', 'value'].includes(ui.show) ? '<p class="soft sm">The results feed does not supply this.</p>' : ''}`;
+  const showChips = () => pl() && ui.lineup === 'pitch' ? '' : `<div class="chips tight" role="group" aria-label="Show on players">${shows().map(([v, n]) => `<button data-ui="show:${v}" aria-pressed="${v === ui.show}">${n}</button>`).join('')}</div>${WHY[ui.show]() ? `<p class="soft sm">${WHY[ui.show]()}</p>` : ''}${!cur.simulated && ['height', 'age', 'nationality', 'value'].includes(ui.show) ? '<p class="soft sm">The results feed does not supply this.</p>' : ''}`;
   function playerList(m) {
     const k = ui.show, num = k !== 'nationality';
     const named = new Set(Object.values(cur.lineups).flatMap((l) => [...l.rows.flat(), ...l.subs]));
@@ -105,9 +110,9 @@ export default function setup(ctx) {
     const STATUS = { i: 'Injured', s: 'Suspended', u: 'Not in the squad', d: 'Doubtful' };
     const bench = (side) => `<div><div class="head"><h3>${esc(club(m[side]).name)}</h3></div><div class="card"><div class="pl"><span class="pos">Coach</span><span class="n">${l[side]?.coach ? `<b>${esc(l[side].coach)}</b>` : '<span class="soft">Not supplied</span>'}</span></div>${(l[side]?.subs || []).map((id) => { const p = P(id); if (!p) return ''; const on = cur.events.find((e) => e.kind === 'sub' && e.in === id); return `<button class="pl bt" data-p="${id}"><span class="pos">${p.pos}</span><span class="n">${esc(p.name)}</span><span class="soft sm">${on ? `on ${min(on)}` : ''}</span>${badge(p)}</button>`; }).join('')}</div></div>`;
     const away = (side) => { const ps = cur.absent.filter((p) => p.club === m[side]).sort((a, b) => 'isud'.indexOf(a.status) - 'isud'.indexOf(b.status)); return `<div><div class="head"><h3>${esc(club(m[side]).name)}</h3></div><div class="card">${ps.map((p) => `<a class="pl" href="/player/${p.id}"><span class="pos">${p.pos}</span><span class="n">${esc(p.name)}<br><span class="soft sm">${STATUS[p.status]}${p.status === 'd' && p.chance != null ? `, ${p.chance}% chance` : ''}${p.reason ? ` · ${esc(p.reason)}` : ''}</span></span><span class="dot ${p.status}"></span></a>`).join('') || '<div class="note">Everyone is available.</div>'}</div></div>`; };
-    return `${ready ? `${l.home.expected ? `<p class="lnote"><b>Expected line-ups.</b> Confirmed line-ups appear 1 hour before kick-off, at ${time(new Date(+new Date(m.kickoff) - 3600e3))}.</p>` : !m.started ? '<p class="lnote ok"><b>Confirmed line-ups.</b></p>' : ''}${chips('lineup', [['pitch', 'Pitch'], ['list', 'Player list']])}${showChips()}${ui.lineup === 'list' ? playerList(m) : `${pitch(m)}<p class="soft sm">Tap a player for details.</p>`}` : note('Line-ups not announced', 'They appear here when the clubs name their teams, about 1 hour before kick-off.')}
+    return `${ready ? `${l.home.expected ? `<p class="lnote"><b>Expected line-ups.</b> Confirmed line-ups appear 1 hour before kick-off, at ${time(new Date(+new Date(m.kickoff) - 3600e3))}.</p>` : !m.started ? '<p class="lnote ok"><b>Confirmed line-ups.</b></p>' : ''}${chips('lineup', [['pitch', 'Pitch'], ['list', 'Player list']])}${showChips()}${ui.lineup === 'list' ? playerList(m) : `${pitch(m)}<p class="soft sm">Tap a player for details.</p>`}` : cur.basic ? note('Line-ups not available', 'The results service does not supply them for this match.') : note('Line-ups not announced', 'They appear here when the clubs name their teams, about 1 hour before kick-off.')}
       ${ready || l.home || l.away ? `${head('Coaches and substitutes')}<div class="two">${bench('home')}${bench('away')}</div>` : ''}
-      ${m.finished ? '' : `${head('Injuries and suspensions')}<div class="two">${away('home')}${away('away')}</div>`}`;
+      ${m.finished || pl() ? '' : `${head('Injuries and suspensions')}<div class="two">${away('home')}${away('away')}</div>`}`;
   }
 
   /* ---------- Statistics ---------- */
@@ -143,7 +148,7 @@ export default function setup(ctx) {
       const seen = rows.filter(([c, k, n]) => !(n === 'matches unbeaten' && rows.some((r) => r[0] === c && r[2] === 'wins in a row' && r[1] === k)) && !(n === 'matches without a win' && rows.some((r) => r[0] === c && r[2] === 'defeats in a row' && r[1] === k)));
       body = `${seen.length ? `<div class="card">${seen.map(([c, k, n]) => `<div class="pl">${shirt(club(c))}<span class="n">${esc(club(c).name)}<br><span class="soft sm">${n}</span></span><span class="v">${k}</span></div>`).join('')}</div>` : note('No streaks yet', 'A streak shows here from two matches in a row.')}${played.length ? `${head('When they meet')}<div class="card">${both.map(([k, n]) => `<div class="pl"><span class="n">${n[0].toUpperCase() + n.slice(1)}</span><span class="v">${k} of ${played.length}</span></div>`).join('')}</div>` : ''}`;
     } else if (ui.h2h === 'goals') {
-      body = cur.scorers.length ? `<div class="two">${[m.home, m.away].map((c) => `<div><div class="head"><h3>${esc(club(c).name)}</h3><span class="soft sm">${played.reduce((t, x) => t + scoreOf(x, c)[0], 0)} goals</span></div><div class="card">${cur.scorers.filter((s) => s.club === c).map((s) => `<a class="pl" href="/player/${s.id}"><span class="n">${esc(s.name)}</span><span class="v">${s.goals}</span></a>`).join('') || '<div class="note">No scorers.</div>'}</div></div>`).join('')}</div>` : note('No goals between them yet', 'Scorers from this season’s meetings are listed here.');
+      body = cur.scorers.length ? `<div class="two">${[m.home, m.away].map((c) => `<div><div class="head"><h3>${esc(club(c).name)}</h3><span class="soft sm">${played.reduce((t, x) => t + scoreOf(x, c)[0], 0)} goals</span></div><div class="card">${cur.scorers.filter((s) => s.club === c).map((s) => `<${pl() ? 'div' : 'a'} class="pl" ${pl() ? '' : `href="/player/${s.id}"`}><span class="n">${esc(s.name)}</span><span class="v">${s.goals}</span></${pl() ? 'div' : 'a'}>`).join('') || '<div class="note">No scorers.</div>'}</div></div>`).join('')}</div>` : note('No goals between them yet', 'Scorers from this season’s meetings are listed here.');
     } else {
       body = [m.home, m.away].map((c) => { const g = done.filter((x) => has(x, c)).sort((a, b) => new Date(b.kickoff) - new Date(a.kickoff)).slice(0, 5), n = S.matches.filter((x) => has(x, c) && !x.finished && x.id !== m.id).slice(0, 3); return `${head(esc(club(c).name))}${g.length ? list(g, { date: true }) : ''}${n.length ? list(n, { date: true }) : ''}`; }).join('');
     }
@@ -198,14 +203,14 @@ export default function setup(ctx) {
     else {
       const subOn = cur.events.find((e) => e.kind === 'sub' && e.in === p.id), subOff = cur.events.find((e) => e.kind === 'sub' && e.out === p.id), on = p.on ?? subOn?.min ?? 0, off = p.off ?? subOff?.min ?? on + p.minutes, end = Math.max(90, off);
       body = `<h3>Minutes played</h3><div class="mins"><span class="trk"><i style="left:${(on / end) * 100}%;width:${((off - on) / end) * 100}%"></i></span><b>${p.minutes}'</b></div><p class="soft sm">${subOn ? `Came on ${min(subOn)}` : 'Started'}${subOff ? `, went off ${min(subOff)}` : m.finished && !p.red ? ', played to the end' : p.red ? ', sent off' : ''}.</p>
-        <h3>Heatmap</h3>${heat(p)}
+        ${pl() ? '' : `<h3>Heatmap</h3>${heat(p)}`}
         ${p.rating ? `<h3>Rating breakdown</h3><div class="card">${p.rating.parts.map(([n, x], i) => `<div class="rb"><span>${esc(n)}</span><b class="${i && x > 0 ? 'pos' : x < 0 ? 'neg' : ''}">${i && x > 0 ? '+' : ''}${x.toFixed(1)}</b></div>`).join('')}<div class="rb tot"><span>Maravvi rating${p.rating.total === 10 || p.rating.total === 3 ? ' (limits are 3 and 10)' : ''}</span><b>${p.rating.total.toFixed(1)}</b></div></div>` : ''}
         <h3>Match statistics</h3><div class="card nums">${figures(p).map(([n, x, u]) => `<div><b>${x}${u || ''}</b>${n}</div>`).join('')}</div>`;
     }
     const strip = cur.players.filter((x) => (played ? x.minutes > 0 : true)).sort((x, y) => (x.club === p.club ? 0 : 1) - (y.club === p.club ? 0 : 1) || (y.rating?.total || 0) - (x.rating?.total || 0));
     const at = dlg.querySelector('.strip')?.scrollLeft || 0;
     dlg.innerHTML = `<header><div class="who">${shirt(c)}<div><h2>${esc(p.name)}</h2>${isTop(p) ? `<span class="motmlabel">★ ${topName()}</span>` : ''}<span class="sm">${p.num ? `${p.num} · ` : ''}${{ GK: 'Goalkeeper', DEF: 'Defender', MID: 'Midfielder', FWD: 'Forward' }[p.pos]} · ${esc(c.name)}</span></div>${badge(p)}<button class="xx" data-close aria-label="Close">✕</button></div>
-      <div class="row2"><a class="btn" href="/player/${p.id}">View profile</a><button class="btn ${versus ? 'main' : ''}" data-vs aria-pressed="${!!versus}">Compare</button></div></header>
+      <div class="row2">${pl() ? '' : `<a class="btn" href="/player/${p.id}">View profile</a>`}<button class="btn ${versus ? 'main' : ''}" data-vs aria-pressed="${!!versus}">Compare</button></div></header>
       <div class="bd" tabindex="0">${body}</div>
       <div class="strip" aria-label="Other players">${strip.map((x) => `<button data-p="${x.id}" ${x.id === p.id ? 'aria-current="true"' : ''}><span class="vb"><i class="${x.rating ? rateCls(x.rating.total) : 'r1'}" style="height:${x.rating ? (x.rating.total - 2) * 12.5 : 20}%;"></i></span><b>${x.rating ? x.rating.total.toFixed(1) : x.pos}${isTop(x) ? ' <span class="motm" aria-hidden="true">★</span>' : ''}</b><span style="border-color:${color(club(x.club).color)}">${esc(short(x.name))}</span></button>`).join('')}</div>`;
     dlg.querySelector('.strip').scrollLeft = at;

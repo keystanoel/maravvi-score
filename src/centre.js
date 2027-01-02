@@ -4,6 +4,7 @@ const { query } = require('./db');
 const D = require('./data');
 const sim = require('./sim');
 const { rate } = require('./ratings');
+const EPL = require('./pl');
 
 // Player of the match voting closes 30 minutes after full time; 1 minute after a simulated match is simulated
 const POLL_MINUTES = 30, POLL_MINUTES_SIMULATED = 1;
@@ -109,7 +110,47 @@ async function lastEleven(club, m) {
   return ids.length ? { ids, formation: null } : null;
 }
 
+/** Events, line-ups and figures of a real match, as the feed sent them. */
+function fromFeed(m, raw, all, detail) {
+  const ls = detail.lineups || [], byExt = Object.fromEntries(all.filter((p) => p.ext).map((p) => [p.ext, p]));
+  const lineups = {}, extra = {}; let stats = [];
+  const events = realEvents(m, raw, all, ls);
+  for (const l of ls) {
+    const known = l.xi.map((p) => ({ ...p, id: (byExt[p.ext] || {}).id })).filter((p) => p.id), rows = {};
+    const letter = { G: 0, D: 1, M: 2, F: 3 };
+    known.forEach((p) => { const k = p.grid ? Number(p.grid.split(':')[0]) : letter[p.pos] ?? 2; (rows[k] ||= []).push(p); });
+    lineups[l.side] = { formation: l.formation, coach: l.coach, subs: l.subs.map((p) => (byExt[p.ext] || {}).id).filter(Boolean),
+      rows: Object.keys(rows).sort((x, y) => x - y).map((k) => rows[k].sort((x, y) => Number((x.grid || '0:0').split(':')[1]) - Number((y.grid || '0:0').split(':')[1])).map((p) => p.id)) };
+    [...l.xi, ...l.subs].forEach((p) => { const q = byExt[p.ext]; if (q) extra[q.id] = { num: p.num }; });
+  }
+  for (const p of detail.players || []) { const q = byExt[p.ext]; if (q) extra[q.id] = { ...extra[q.id], stats: realPlayerStats(p.stats) }; }
+  const sh = Object.fromEntries((detail.stats || []).map((s) => [s.side, s.items]));
+  if (sh.home && sh.away) stats = STAT.filter(([k]) => sh.home[k] != null || sh.away[k] != null).map(([k, n, u]) => [n, num(sh.home[k]) || 0, num(sh.away[k]) || 0, u].filter((v) => v !== undefined));
+  return { events, lineups, stats, extra };
+}
+const byRating = (a, b) => b.rating.total - a.rating.total || b.goals - a.goals || b.assists - a.assists || b.minutes - a.minutes || a.name.localeCompare(b.name);
+const inOrder = (events) => events.sort((a, b) => a.min - b.min || (a.extra || 0) - (b.extra || 0));
+
+/** A Premier League match: the same page, from what the data service sent. What it never sends is null, and the page leaves it out. */
+async function plCentre(id) {
+  const r = await EPL.one(id); if (!r) return null;
+  const m = r.match, page = r.page || { events: [], lineups: [], stats: [], players: [] }, all = EPL.people(m, page);
+  const clubs = Object.fromEntries((await EPL.clubs()).map((c) => [c.id, c]));
+  // One name per player: the feed shortens names in some lists and not in others
+  const name = Object.fromEntries(all.map((p) => [p.ext, p.name])), raw = page.events.map((e) => ({ ...e, player: name[e.ext] || e.player, assist: name[e.assistExt] || e.assist }));
+  const { events, lineups, stats, extra } = fromFeed(m, raw, all, page);
+  const told = commentary(m, clubs, events, [], (pid) => (all.find((p) => p.id === pid) || {}).name);
+  const players = all.map(({ ext, side, on, off, ...p }) => {
+    const q = { ...p, ...extra[p.id] }, home = p.club === m.home;
+    return { ...q, fantasy: null, avg: null, rating: m.started && r.page ? rate(q, { scored: (home ? m.hs : m.as) || 0, conceded: (home ? m.as : m.hs) || 0 }) : null };
+  });
+  const top = players.filter((p) => p.rating).sort(byRating)[0];
+  return { league: 'pl', basic: !r.page && m.started, match: m, motm: top ? { id: top.id, final: !!m.finished } : null, simulated: false, players, lineups, events: inOrder(events), half: r.page ? told.half : null,
+    commentary: r.page ? told.list : [], stats, momentum: null, absent: [], scorers: await EPL.meetScorers(m), media: await media([clubs[m.home].name, clubs[m.away].name]) };
+}
+
 async function centre(id, { lite = false } = {}) {
+  if (EPL.isPl(id)) return plCentre(id);
   const m = await D.oneMatch(id);
   if (!m) return null;
   const [all, clubList, simulated, scorers] = await Promise.all([people(m), D.clubs(), D.simulated(), lite ? [] : meetScorers(m)]);
@@ -128,19 +169,7 @@ async function centre(id, { lite = false } = {}) {
     ({ events, stats, momentum, shots } = g);
     for (const s of ['home', 'away']) { const { rows, formation, subs, coach, ps } = g.sides[s]; lineups[s] = { rows, formation, subs: named ? named[s].subs : subs, coach }; ps.forEach((p) => { extra[p.id] = { stats: p.stats, heat: p.heat, on: p.on, off: p.off }; }); }
   } else {
-    const ls = detail.lineups || [], byExt = Object.fromEntries(all.filter((p) => p.ext).map((p) => [p.ext, p]));
-    events = realEvents(m, raw, all, ls);
-    for (const l of ls) {
-      const known = l.xi.map((p) => ({ ...p, id: (byExt[p.ext] || {}).id })).filter((p) => p.id), rows = {};
-      const letter = { G: 0, D: 1, M: 2, F: 3 };
-      known.forEach((p) => { const k = p.grid ? Number(p.grid.split(':')[0]) : letter[p.pos] ?? 2; (rows[k] ||= []).push(p); });
-      lineups[l.side] = { formation: l.formation, coach: l.coach, subs: l.subs.map((p) => (byExt[p.ext] || {}).id).filter(Boolean),
-        rows: Object.keys(rows).sort((x, y) => x - y).map((k) => rows[k].sort((x, y) => Number((x.grid || '0:0').split(':')[1]) - Number((y.grid || '0:0').split(':')[1])).map((p) => p.id)) };
-      [...l.xi, ...l.subs].forEach((p) => { const q = byExt[p.ext]; if (q) extra[q.id] = { num: p.num }; });
-    }
-    for (const p of detail.players || []) { const q = byExt[p.ext]; if (q) extra[q.id] = { ...extra[q.id], stats: realPlayerStats(p.stats) }; }
-    const sh = Object.fromEntries((detail.stats || []).map((s) => [s.side, s.items]));
-    if (sh.home && sh.away) stats = STAT.filter(([k]) => sh.home[k] != null || sh.away[k] != null).map(([k, n, u]) => [n, num(sh.home[k]) || 0, num(sh.away[k]) || 0, u].filter((v) => v !== undefined));
+    ({ events, lineups, stats, extra } = fromFeed(m, raw, all, detail));
   }
   // Simulated players get shirt numbers too
   if (simulated) for (const c of [m.home, m.away]) { const no = require('./bio').numbers(all.filter((p) => p.club === c)); for (const [pid, n] of Object.entries(no)) extra[pid] = { ...extra[pid], num: extra[pid]?.num ?? n }; }
@@ -170,33 +199,40 @@ async function centre(id, { lite = false } = {}) {
   const out = all.filter((p) => ['i', 's', 'u', 'd'].includes(p.status)).map((p) => ({ id: p.id, name: p.name, pos: p.pos, club: p.club, status: p.status, reason: p.reason, chance: p.chance }));
   // Top-rated player: a star during the match, man of the match at full time.
   // Level ratings go to more goals, then assists, then minutes played.
-  const top = players.filter((p) => p.rating).sort((a, b) => b.rating.total - a.rating.total || b.goals - a.goals || b.assists - a.assists || b.minutes - a.minutes || a.name.localeCompare(b.name))[0];
+  const top = players.filter((p) => p.rating).sort(byRating)[0];
   const motm = top ? { id: top.id, final: !!m.finished } : null;
-  return { match: m, motm, simulated, players, lineups, events: events.sort((a, b) => a.min - b.min || (a.extra || 0) - (b.extra || 0)), half: told.half, commentary: told.list, stats, momentum, absent: m.finished ? [] : out, scorers, media: news };
+  return { match: m, motm, simulated, players, lineups, events: inOrder(events), half: told.half, commentary: told.list, stats, momentum, absent: m.finished ? [] : out, scorers, media: news };
 }
 
 /* ---------- Player of the match ---------- */
 async function pollTimes(id) {
-  const m = (await query(`SELECT f.started, f.finished, f.finished_at, f.status, NOW() AS now FROM public.fixtures f WHERE f.id = $1 AND ${D.SHOWN}`, [id])).rows[0];
+  const pl = EPL.isPl(id) && await EPL.one(id);
+  if (EPL.isPl(id) && !(pl && pl.page)) return pl ? { state: 'none', closes: null } : null; // no players to choose from
+  const m = pl ? { ...pl.match, now: new Date() } : (await query(`SELECT f.started, f.finished, f.finished_at, f.status, NOW() AS now FROM public.fixtures f WHERE f.id = $1 AND ${D.SHOWN}`, [id])).rows[0];
   if (!m) return null;
   // Without a finishing time we cannot tell when to close, so stay closed
-  const mins = (await D.simulated()) ? POLL_MINUTES_SIMULATED : POLL_MINUTES;
+  const mins = !pl && (await D.simulated()) ? POLL_MINUTES_SIMULATED : POLL_MINUTES;
   const closes = m.finished ? new Date(m.finished_at ? +new Date(m.finished_at) + mins * 60000 : 0) : null;
   const off = ['PST', 'CANC', 'ABD'].includes(m.status);
   return { state: off ? 'none' : !m.started ? 'soon' : closes && closes <= m.now ? 'closed' : 'open', closes };
+}
+async function plResults(id) {
+  const r = await EPL.one(id), by = Object.fromEntries(EPL.people(r.match, r.page).map((p) => [p.id, p]));
+  return (await query('SELECT player_id AS id, COUNT(*)::int AS votes FROM score.votes WHERE fixture_id=$1 GROUP BY 1 ORDER BY votes DESC', [id])).rows.filter((v) => by[v.id]).map((v) => ({ ...v, name: by[v.id].name, club: by[v.id].club }));
 }
 async function poll(id, voter) {
   const t = await pollTimes(id); if (!t) return null;
   const total = (await query('SELECT COUNT(*)::int n FROM score.votes WHERE fixture_id=$1', [id])).rows[0].n;
   const mine = voter ? (await query('SELECT player_id FROM score.votes WHERE fixture_id=$1 AND voter=$2', [id, voter])).rows[0] : null;
-  const res = t.state === 'closed' ? (await query('SELECT v.player_id AS id, p.name, p.club_id AS club, COUNT(*)::int AS votes FROM score.votes v JOIN public.players p ON p.id=v.player_id WHERE v.fixture_id=$1 GROUP BY 1,2,3 ORDER BY votes DESC, p.name', [id])).rows : null;
+  const res = t.state === 'closed' ? EPL.isPl(id) ? await plResults(id) : (await query('SELECT v.player_id AS id, p.name, p.club_id AS club, COUNT(*)::int AS votes FROM score.votes v JOIN public.players p ON p.id=v.player_id WHERE v.fixture_id=$1 GROUP BY 1,2,3 ORDER BY votes DESC, p.name', [id])).rows : null;
   return { ...t, total, mine: mine ? mine.player_id : null, results: res };
 }
 async function vote(id, player, voter) {
   const t = await pollTimes(id);
   if (!t) return { status: 404, error: 'Match not found.' };
   if (t.state !== 'open') return { status: 409, error: t.state === 'soon' ? 'Voting opens at kick-off.' : 'Voting has closed.' };
-  const ok = (await query('SELECT 1 FROM public.player_stats WHERE fixture_id=$1 AND player_id=$2 AND minutes > 0', [id, player])).rowCount;
+  const pl = EPL.isPl(id) && await EPL.one(id);
+  const ok = pl ? EPL.people(pl.match, pl.page).some((p) => p.id === player && p.minutes > 0) : (await query('SELECT 1 FROM public.player_stats WHERE fixture_id=$1 AND player_id=$2 AND minutes > 0', [id, player])).rowCount;
   if (!ok) return { status: 400, error: 'Choose a player who played in this match.' };
   await query('INSERT INTO score.votes (fixture_id, voter, player_id) VALUES ($1,$2,$3) ON CONFLICT (fixture_id, voter) DO UPDATE SET player_id=EXCLUDED.player_id, at=NOW()', [id, voter, player]);
   return { status: 200 };

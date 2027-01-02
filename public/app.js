@@ -9,7 +9,11 @@ window.shareConfig = {
 };
 const TZ = 'Africa/Blantyre';
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const S = { clubs: {}, matches: [], table: [], tableHome: [], tableAway: [], simulated: false, loaded: false, offline: false };
+// Two leagues, one set of pages: S holds the league on the screen, LG what the server sent for each.
+// Premier League ids start at a billion, so an id alone says which league it belongs to.
+const LEAGUES = { mw: { name: 'FDH Bank Premiership', chip: 'Malawi', top: 3, topName: 'CAF qualification' }, pl: { name: 'English Premier League', chip: 'Premier League', top: 4, topName: 'Champions League' } };
+const LG = {}, isPl = (id) => Number(id) >= 1e9;
+const S = { league: 'mw', clubs: {}, matches: [], table: [], tableHome: [], tableAway: [], simulated: false, loaded: false, offline: false };
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window */ } } };
 let follow = new Set(store.get('follow', []));
 
@@ -50,7 +54,7 @@ function minuteOf(m) {
 const stateText = (m) => (isLive(m) ? minuteOf(m) : OFF[m.status] || (m.finished ? 'Full time' : ''));
 const tiles = (m) => `<span class="tiles"><span>${m.hs ?? 0}</span><span>${m.as ?? 0}</span></span>`;
 const shown = (m) => m.started && !['PST', 'CANC'].includes(m.status);
-const club = (id) => S.clubs[id] || { id, name: 'Club', short: '' };
+const club = (id) => S.clubs[id] || LG[isPl(id) ? 'pl' : 'mw']?.clubs[id] || { id, name: 'Club', short: '' };
 const label = (m) => (shown(m) ? `${club(m.home).name} ${m.hs ?? 0}, ${club(m.away).name} ${m.as ?? 0}, ${stateText(m)}` : `${club(m.home).name} against ${club(m.away).name}, ${OFF[m.status] || time(m.kickoff)}`);
 const row = (m, { date } = {}) => `<a class="m ${isLive(m) ? 'is-live' : ''}" href="/match/${m.id}" data-m="${m.id}" aria-label="${esc(label(m))}">
   <span class="t h">${esc(club(m.home).name)} ${shirt(club(m.home))}</span>
@@ -63,10 +67,27 @@ const star = (c) => `<button class="star" data-star="${c.id}" aria-pressed="${fo
 const POS = { GK: 'Goalkeeper', DEF: 'Defender', MID: 'Midfielder', FWD: 'Forward' };
 const NONE = note('No matches yet', 'The schedule appears here as soon as it is ready.');
 
+/* ---------- Leagues ---------- */
+/** Put one league on the screen. */
+function use(lg) { const d = LG[lg] || LG.mw; if (d) Object.assign(S, d, { league: LG[lg] ? lg : 'mw' }); }
+/** The address decides where it can (a match, a club, ?league=), then the last choice. */
+function leagueFor(url) {
+  const id = (url.pathname.match(/^\/(?:match|club|player)\/(\d+)$/) || [])[1];
+  if (id) return isPl(id) ? 'pl' : 'mw';
+  if (url.pathname === '/fantasy') return 'mw';
+  const asked = url.searchParams.get('league');
+  if (LEAGUES[asked]) store.set('league', asked); // a shared link keeps its league while the person looks around
+  return LEAGUES[asked] ? asked : store.get('league', 'mw');
+}
+function leagueBar() {
+  if (!LG.pl) return '';
+  return `<div class="chips lgs" role="group" aria-label="League">${Object.entries(LEAGUES).map(([k, l]) => { const n = LG[k] ? LG[k].matches.filter(isLive).length : 0; return `<button data-lg="${k}" aria-pressed="${k === S.league}">${l.chip}${n ? ` <span class="ln">${n} live</span>` : ''}</button>`; }).join('')}</div>`;
+}
+
 /* ---------- Pages ---------- */
 const byDay = () => { const d = {}; S.matches.forEach((m) => (d[dayKey(m.kickoff)] ||= []).push(m)); return d; };
 function matchesPage(_, q) {
-  if (!S.matches.length) return NONE;
+  if (!S.matches.length) return leagueBar() + NONE;
   const days = byDay(), keys = Object.keys(days).sort(), today = dayKey(new Date());
   // Today, else the next matchday, else the last one played
   const pick = days[q.get('day')] ? q.get('day') : days[today] ? today : keys.find((k) => k > today) || keys.at(-1);
@@ -74,29 +95,30 @@ function matchesPage(_, q) {
   const today_ = days[pick], live = S.matches.filter(isLive).filter((m) => dayKey(m.kickoff) !== pick);
   const fav = today_.filter(mine), rest = today_.filter((m) => !mine(m));
   const order = (a) => [...a].sort((x, y) => isLive(y) - isLive(x));
-  return `<h1 class="skip">Matches</h1><nav class="days" aria-label="Matchdays">${keys.map((k) => `<a href="/?day=${k}" ${k === pick ? 'aria-current="date"' : ''}>${k === today ? 'Today' : fmt(`${k}T10:00:00Z`, { weekday: 'short' })}<b>${fmt(`${k}T10:00:00Z`, { day: 'numeric', month: 'short' })}</b></a>`).join('')}</nav>
+  return `<h1 class="skip">Matches</h1>${leagueBar()}<nav class="days" aria-label="Matchdays">${keys.map((k) => `<a href="/?day=${k}${S.league === 'pl' ? '&league=pl' : ''}" ${k === pick ? 'aria-current="date"' : ''}>${k === today ? 'Today' : fmt(`${k}T10:00:00Z`, { weekday: 'short' })}<b>${fmt(`${k}T10:00:00Z`, { day: 'numeric', month: 'short' })}</b></a>`).join('')}</nav>
     ${live.length ? `<div class="head"><h2>Live now</h2></div>${list(live)}` : ''}
     <div class="head"><h2>${longDay(pick)}</h2><span class="soft sm">Gameweek ${[...new Set(today_.map((m) => m.gw))].join(', ')}</span></div>
     ${fav.length && rest.length ? `<h3 class="soft" style="margin-bottom:8px">Your clubs</h3>${list(order(fav))}<h3 class="soft" style="margin-bottom:8px">Other matches</h3>${list(order(rest))}` : list(order(today_))}`;
 }
 
-// Top 3 qualify for CAF competitions, bottom 3 are relegated. Only the overall table has zones (not home or away).
-const CAF_PLACES = 3, RELEGATED = 3;
+// Malawi: top 3 qualify for CAF competitions. England: top 4 for the Champions League. Bottom 3 are relegated in both.
+// Only the overall table has zones (not home or away).
+const RELEGATED = 3;
 // Number 1: champions once every match is played, leaders until then
 const seasonOver = () => S.matches.length > 0 && S.matches.every((m) => m.finished || ['CANC', 'ABD'].includes(m.status));
 const title = (r) => (S.table.includes(r) && r.pos === 1 && r.p > 0 ? `<span class="champ">🏆 ${seasonOver() ? 'Champions' : 'Leaders'}</span>` : '');
-const zoneOf = (r) => (!S.table.includes(r) ? '' : r.pos <= CAF_PLACES ? 'zcaf' : r.pos > S.table.length - RELEGATED ? 'zrel' : '');
-const ZONE_KEY = '<p class="zkey soft sm">🏆 1st: champions <span class="zk caf"></span>Top 3: CAF qualification <span class="zk rel"></span>Bottom 3: relegation</p>';
+const zoneOf = (r) => (!S.table.includes(r) ? '' : r.pos <= LEAGUES[S.league].top ? 'zcaf' : r.pos > S.table.length - RELEGATED ? 'zrel' : '');
+const zoneKey = () => `<p class="zkey soft sm">🏆 1st: champions <span class="zk caf"></span>Top ${LEAGUES[S.league].top}: ${LEAGUES[S.league].topName} <span class="zk rel"></span>Bottom 3: relegation</p>`;
 function tableHtml(rows = S.table, full = true, mark = []) {
   const zoned = rows.some((r) => zoneOf(r));
   return `<div data-shot="table" data-shot-rows="tr:has(td)"><div class="card scroll"><table><thead><tr><th>#</th><th class="club">Club</th><th><abbr title="Played">P</abbr></th>${full ? '<th><abbr title="Won">W</abbr></th><th><abbr title="Drawn">D</abbr></th><th><abbr title="Lost">L</abbr></th><th class="wide">Goals</th>' : ''}<th><abbr title="Goal difference">GD</abbr></th><th>Pts</th>${full ? '<th class="wide">Form</th>' : ''}</tr></thead><tbody>
-  ${rows.map((r) => { const c = club(r.club); return `<tr class="${zoneOf(r)} ${r.live ? 'live' : ''} ${mark.length ? (mark.includes(c.id) ? 'pickd' : '') : follow.has(c.id) ? 'mine' : ''}"><td>${r.pos}</td><td class="club"><a href="/club/${c.id}">${shirt(c)}<span>${esc(c.name)}${title(r)}</span></a></td><td>${r.p}</td>${full ? `<td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td class="wide">${r.gf}:${r.ga}</td>` : ''}<td>${r.gd > 0 ? '+' : ''}${r.gd}</td><td class="pts">${r.pts}</td>${full ? `<td class="wide"><span class="form">${r.form.map((f) => `<i class="${f.r}">${f.r.toUpperCase()}</i>`).join('')}</span></td>` : ''}</tr>`; }).join('')}</tbody></table></div>${zoned ? ZONE_KEY : ''}</div>`;
+  ${rows.map((r) => { const c = club(r.club); return `<tr class="${zoneOf(r)} ${r.live ? 'live' : ''} ${mark.length ? (mark.includes(c.id) ? 'pickd' : '') : follow.has(c.id) ? 'mine' : ''}"><td>${r.pos}</td><td class="club"><a href="/club/${c.id}">${shirt(c)}<span>${esc(c.name)}${title(r)}</span></a></td><td>${r.p}</td>${full ? `<td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td class="wide">${r.gf}:${r.ga}</td>` : ''}<td>${r.gd > 0 ? '+' : ''}${r.gd}</td><td class="pts">${r.pts}</td>${full ? `<td class="wide"><span class="form">${r.form.map((f) => `<i class="${f.r}">${f.r.toUpperCase()}</i>`).join('')}</span></td>` : ''}</tr>`; }).join('')}</tbody></table></div>${zoned ? zoneKey() : ''}</div>`;
 }
 const SIDES = [['table', 'All'], ['tableHome', 'Home'], ['tableAway', 'Away']];
 function tablePage(_, q) {
   const by = SIDES.some(([k]) => k === q.get('by')) ? q.get('by') : 'table';
-  if (!S.table.length) return `<h1 style="margin-bottom:14px">Table</h1>${NONE}`;
-  return `<div class="head"><h1>Table</h1><span class="soft sm">FDH Bank Premiership</span></div><div class="chips" role="group" aria-label="Matches counted">${SIDES.map(([k, n]) => `<button data-tb="${k}" aria-pressed="${k === by}">${n}</button>`).join('')}</div>${tableHtml(S[by])}${S.table.some((r) => r.live) ? '<p class="soft sm">Highlighted clubs are playing now. Their points count the score as it stands.</p>' : ''}`;
+  if (!S.table.length) return `<h1 style="margin-bottom:14px">Table</h1>${leagueBar()}${NONE}`;
+  return `<div class="head"><h1>Table</h1><span class="soft sm">${LEAGUES[S.league].name}</span></div>${leagueBar()}<div class="chips" role="group" aria-label="Matches counted">${SIDES.map(([k, n]) => `<button data-tb="${k}" aria-pressed="${k === by}">${n}</button>`).join('')}</div>${tableHtml(S[by])}${S.table.some((r) => r.live) ? '<p class="soft sm">Highlighted clubs are playing now. Their points count the score as it stands.</p>' : ''}`;
 }
 
 // The match page is loaded when first needed, with the same version tag as this file
@@ -109,17 +131,20 @@ async function matchPage(args, q) {
 
 const BOARDS = { goals: ['Goals', 'goals'], assists: ['Assists', 'assists'], clean_sheets: ['Clean sheets', 'clean sheets'], saves: ['Saves', 'saves'], yellow: ['Yellow cards', 'yellow cards'], red: ['Red cards', 'red cards'] };
 async function statsPage(_, q) {
-  const k = BOARDS[q.get('by')] ? q.get('by') : 'goals';
-  const all = (await api('/stats')).filter((p) => p[k] > 0 && (k !== 'clean_sheets' || ['GK', 'DEF'].includes(p.pos))).sort((a, b) => b[k] - a[k] || a.minutes - b.minutes || a.name.localeCompare(b.name)).slice(0, 25);
+  const pl = S.league === 'pl', got = await api(pl ? '/pl/stats' : '/stats');
+  // The Premier League service may not send every figure: offer only the lists that have something in them
+  const boards = Object.entries(BOARDS).filter(([b]) => !pl || b === 'goals' || got.some((p) => p[b] > 0));
+  const k = boards.some(([b]) => b === q.get('by')) ? q.get('by') : 'goals', tagOf = pl ? 'div' : 'a';
+  const all = got.filter((p) => p[k] > 0 && (k !== 'clean_sheets' || ['GK', 'DEF'].includes(p.pos))).sort((a, b) => b[k] - a[k] || a.minutes - b.minutes || a.name.localeCompare(b.name)).slice(0, 25);
   let rank = 0;
-  return `<h1 style="margin-bottom:14px">Player stats</h1><div class="chips" role="group" aria-label="Statistic">${Object.entries(BOARDS).map(([id, [n]]) => `<button data-by="${id}" aria-pressed="${id === k}">${n}</button>`).join('')}</div>
-  ${all.length ? `<div class="card" data-shot="stats" data-shot-rows="a.pl" data-shot-title="Player stats · ${esc(BOARDS[k][0])}">${all.map((p, i) => { if (!i || all[i - 1][k] !== p[k]) rank = i + 1; return `<a class="pl" href="/player/${p.id}"><span class="pos">${rank}</span>${shirt(club(p.club))}<span class="n"><b>${esc(p.name)}</b><br><span class="soft sm">${esc(club(p.club).name)} · ${p.apps} match${p.apps === 1 ? '' : 'es'}</span></span><span class="v">${p[k]}</span></a>`; }).join('')}</div>` : note(`No ${BOARDS[k][1]} recorded`, 'This list fills in as match details arrive.')}`;
+  return `<h1 style="margin-bottom:14px">Player stats</h1>${leagueBar()}<div class="chips" role="group" aria-label="Statistic">${boards.map(([id, [n]]) => `<button data-by="${id}" aria-pressed="${id === k}">${n}</button>`).join('')}</div>
+  ${all.length ? `<div class="card" data-shot="stats" data-shot-rows=".pl" data-shot-title="Player stats · ${esc(BOARDS[k][0])}">${all.map((p, i) => { if (!i || all[i - 1][k] !== p[k]) rank = i + 1; return `<${tagOf} class="pl" ${pl ? '' : `href="/player/${p.id}"`}><span class="pos">${rank}</span>${shirt(club(p.club))}<span class="n"><b>${esc(p.name)}</b><br><span class="soft sm">${esc(club(p.club).name)} · ${p.apps} match${p.apps === 1 ? '' : 'es'}</span></span><span class="v">${p[k]}</span></${tagOf}>`; }).join('')}</div>` : note(`No ${BOARDS[k][1]} recorded`, 'This list fills in as match details arrive.')}`;
 }
 
 function clubsPage() {
   const cs = Object.values(S.clubs);
-  if (!cs.length) return `<h1 style="margin-bottom:14px">Clubs</h1>${NONE}`;
-  return `<h1>Clubs</h1><p class="soft" style="margin:4px 0 14px">Star your clubs to see their matches first.</p><div class="card">${cs.map((c) => `<div class="clubrow"><a href="/club/${c.id}">${shirt(c)}${esc(c.name)}</a>${star(c)}</div>`).join('')}</div>`;
+  if (!cs.length) return `<h1 style="margin-bottom:14px">Clubs</h1>${leagueBar()}${NONE}`;
+  return `<h1>Clubs</h1><p class="soft" style="margin:4px 0 14px">Star your clubs to see their matches first.</p>${leagueBar()}<div class="card">${cs.map((c) => `<div class="clubrow"><a href="/club/${c.id}">${shirt(c)}${esc(c.name)}</a>${star(c)}</div>`).join('')}</div>`;
 }
 async function clubPage([id]) {
   const c = S.clubs[id]; if (!c) return missing();
@@ -131,7 +156,7 @@ async function clubPage([id]) {
     ${now.length ? `<div class="head"><h2>Playing now</h2></div>${list(now)}` : ''}
     ${next.length ? `<div class="head"><h2>Next matches</h2></div>${list(next, { date: true })}` : ''}
     ${done.length ? `<div class="head"><h2>Results</h2></div>${list(done.slice(0, 10), { date: true })}` : ''}
-    <div class="head"><h2>Squad</h2></div>${squad.length ? `<div class="card">${squad.map((p) => `<a class="pl" href="/player/${p.id}"><span class="pos">${p.pos}</span><span class="n">${esc(p.name)}</span><span class="soft sm">${p.apps} match${p.apps === 1 ? '' : 'es'}, ${p.goals} goal${p.goals === 1 ? '' : 's'}</span></a>`).join('')}</div>` : note('Squad not available', 'Players appear once the feed sends this club’s squad.')}`;
+    <div class="head"><h2>Squad</h2></div>${squad.length ? `<div class="card">${squad.map((p) => `<${isPl(p.id) ? 'div' : 'a'} class="pl" ${isPl(p.id) ? '' : `href="/player/${p.id}"`}><span class="pos">${p.pos}</span><span class="n">${esc(p.name)}</span><span class="soft sm">${p.apps} match${p.apps === 1 ? '' : 'es'}, ${p.goals} goal${p.goals === 1 ? '' : 's'}</span></${isPl(p.id) ? 'div' : 'a'}>`).join('')}</div>` : note('Squad not available', 'Players appear once the feed sends this club’s squad.')}`;
 }
 let profile;
 async function playerPage(args, q) {
@@ -155,30 +180,31 @@ const iOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform
 const currentSub = async () => { if (!canPush) return null; const r = await navigator.serviceWorker.getRegistration(); return r ? r.pushManager.getSubscription() : null; };
 async function alertsPage() {
   if (!canPush) return `<h1 style="margin-bottom:14px">Goal alerts</h1>${iOS ? note('Add Maravvi Score to your Home Screen first', 'On iPhone, alerts work from the Home Screen app. In Safari, tap Share, then Add to Home Screen. Open it from there and come back to this page.') : note('This browser cannot show alerts', 'Open Maravvi Score in Chrome, Edge or Firefox to turn them on.')}`;
-  const on = !!(await currentSub()), kinds = store.get('kinds', Object.keys(KIND)), all = store.get('all', false);
+  const on = !!(await currentSub()), kinds = store.get('kinds', Object.keys(KIND)), all = store.get('all', false), allPl = store.get('allPl', false), two = !!LG.pl;
+  const pick = (lg, name, on, label) => `${two ? `<h3 class="soft" style="margin-bottom:8px">${LEAGUES[lg].name}</h3>` : ''}<div class="card"><label class="check"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span><b>${label}</b></span></label>${Object.values(LG[lg]?.clubs || {}).map((c) => `<label class="check"><input type="checkbox" name="club" value="${c.id}" ${follow.has(c.id) ? 'checked' : ''}>${shirt(c)}<span>${esc(c.name)}</span></label>`).join('')}</div>`;
   return `<h1>Goal alerts</h1><p class="soft" style="margin:4px 0 16px">Get a notification when something happens, even with the app closed.</p>
     ${Notification.permission === 'denied' ? note('Notifications are blocked', 'Allow notifications for this site in your browser settings, then reload this page.') : ''}
     <form id="alerts"><div class="head"><h2>Tell me about</h2></div><div class="card">${Object.entries(KIND).map(([k, n]) => `<label class="check"><input type="checkbox" name="kind" value="${k}" ${kinds.includes(k) ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div>
-    <div class="head"><h2>For these clubs</h2></div><div class="card"><label class="check"><input type="checkbox" name="all" ${all ? 'checked' : ''}><span><b>Every match</b></span></label>${Object.values(S.clubs).map((c) => `<label class="check"><input type="checkbox" name="club" value="${c.id}" ${follow.has(c.id) ? 'checked' : ''}>${shirt(c)}<span>${esc(c.name)}</span></label>`).join('')}</div>
+    <div class="head"><h2>For these clubs</h2></div>${pick('mw', 'all', all, two ? 'Every Malawi match' : 'Every match')}${two ? pick('pl', 'allPl', allPl, 'Every Premier League match') : ''}
     <div class="acts"><button class="btn main" type="submit">${on ? 'Save changes' : 'Turn on alerts'}</button>${on ? '<button class="btn" type="button" id="off">Turn off alerts</button>' : ''}</div></form>`;
 }
 const b64 = (s) => Uint8Array.from(atob((s + '='.repeat((4 - (s.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 async function saveAlerts(form) {
-  const f = new FormData(form), kinds = f.getAll('kind'), all = f.has('all'), clubs = f.getAll('club').map(Number);
+  const f = new FormData(form), kinds = f.getAll('kind'), all = f.has('all'), allPl = f.has('allPl'), clubs = f.getAll('club').map(Number);
   if (!kinds.length) return toast('Choose at least one kind of alert.');
-  if (!all && !clubs.length) return toast('Choose a club, or every match.');
+  if (!all && !allPl && !clubs.length) return toast('Choose a club, or every match.');
   if (await Notification.requestPermission() !== 'granted') { toast('Notifications were not allowed.'); return render(); }
   const reg = await navigator.serviceWorker.ready;
   const key = b64((await api('/alerts/key')).key);
   const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-  await api('/alerts', { sub: sub.toJSON(), clubs, all, kinds });
-  follow = new Set(clubs); store.set('follow', clubs); store.set('kinds', kinds); store.set('all', all);
+  await api('/alerts', { sub: sub.toJSON(), clubs, all, allPl, kinds });
+  follow = new Set(clubs); store.set('follow', clubs); store.set('kinds', kinds); store.set('all', all); store.set('allPl', allPl);
   toast('Alerts saved.'); render();
 }
 /** Starring a club later also updates the alerts already switched on. */
 async function syncAlerts() {
   const sub = await currentSub(); if (!sub) return;
-  await api('/alerts', { sub: sub.toJSON(), clubs: [...follow], all: store.get('all', false), kinds: store.get('kinds', Object.keys(KIND)) });
+  await api('/alerts', { sub: sub.toJSON(), clubs: [...follow], all: store.get('all', false), allPl: store.get('allPl', false), kinds: store.get('kinds', Object.keys(KIND)) });
 }
 
 /* ---------- Routing ---------- */
@@ -191,12 +217,13 @@ async function render({ moved = false } = {}) {
   const my = ++turn, url = new URL(location.href);
   const r = ROUTES.find(([re]) => re.test(url.pathname));
   $('#nav').innerHTML = NAV.map(([h, n, i]) => `<a href="${h}" ${r && r[3] === h ? 'aria-current="page"' : ''}>${i}${n}</a>`).join('');
+  use(leagueFor(url));
   let html;
   try { html = r ? await r[1](url.pathname.match(r[0]).slice(1), url.searchParams) : missing(); }
   catch (e) { console.error(e); html = e.status === 404 ? missing() : note('Could not load this page', 'Check your connection and try again.', '<button class="btn" data-retry>Try again</button>'); }
   if (my !== turn) return; // the person has already moved on
   const strip = $('.days')?.scrollLeft;
-  app.innerHTML = (S.simulated ? '<p class="sim"><b>Simulated season.</b> Fixtures, players and results are made up for testing. They are not real matches.</p>' : '') + (S.offline ? '<p class="soft sm">No connection. These are the last scores we have.</p>' : '') + html;
+  app.innerHTML = (S.simulated ? '<p class="sim"><b>Simulated season.</b> Fixtures, players and results are made up for testing. They are not real matches.</p>' : '') + (S.late && /^\/($|table|match|club\/)/.test(url.pathname) ? '<p class="late soft sm">Premier League scores come from football-data.org and can arrive late.</p>' : '') + (S.offline ? '<p class="soft sm">No connection. These are the last scores we have.</p>' : '') + html;
   const h1 = $('#app h1');
   document.title = `${h1 && url.pathname !== '/' ? h1.textContent : r ? r[2] : 'Not found'} — Maravvi Score`;
   const sel = $('.days [aria-current]');
@@ -216,8 +243,10 @@ document.addEventListener('click', async (e) => {
     toast(on ? `Following ${club(id).name}` : `Stopped following ${club(id).name}`);
     return syncAlerts().catch(() => toast('Your alerts could not be updated. Open Alerts and save again.'));
   }
-  if (b?.dataset.by) { history.replaceState(null, '', `/stats?by=${b.dataset.by}`); await render(); return $(`[data-by=${b.dataset.by}]`)?.focus(); }
-  if (b?.dataset.tb) { history.replaceState(null, '', `/table?by=${b.dataset.tb}`); await render(); return $(`[data-tb=${b.dataset.tb}]`)?.focus(); }
+  if (b?.dataset.lg) { const lg = b.dataset.lg; store.set('league', lg); history.replaceState(null, '', `${location.pathname}${lg === 'pl' ? '?league=pl' : ''}`); await render({ moved: true }); return $(`[data-lg=${lg}]`)?.focus(); }
+  const inPl = S.league === 'pl' ? '&league=pl' : '';
+  if (b?.dataset.by) { history.replaceState(null, '', `/stats?by=${b.dataset.by}${inPl}`); await render(); return $(`[data-by=${b.dataset.by}]`)?.focus(); }
+  if (b?.dataset.tb) { history.replaceState(null, '', `/table?by=${b.dataset.tb}${inPl}`); await render(); return $(`[data-tb=${b.dataset.tb}]`)?.focus(); }
   if (b && 'retry' in b.dataset) return load();
   if (b?.id === 'off') {
     b.disabled = true;
@@ -237,25 +266,29 @@ document.addEventListener('submit', async (e) => {
 addEventListener('popstate', () => render({ moved: true }));
 
 /* ---------- Data and live updates ---------- */
-function take(d) { S.clubs = Object.fromEntries(d.clubs.map((c) => [c.id, c])); S.matches = d.matches; S.table = d.table; S.tableHome = d.tableHome; S.tableAway = d.tableAway; S.simulated = !!d.simulated; S.loaded = true; }
-async function load() {
-  try { take(await api('/home')); S.offline = !navigator.onLine; } catch { S.offline = true; }
+function take(lg, d) { LG[lg] = { clubs: Object.fromEntries(d.clubs.map((c) => [c.id, c])), matches: d.matches, table: d.table, tableHome: d.tableHome, tableAway: d.tableAway, simulated: !!d.simulated, late: !!d.late }; }
+async function load(only = ['mw', 'pl']) {
+  const get = { mw: async () => { take('mw', await api('/home')); S.loaded = true; }, pl: async () => { const d = await api('/pl/home'); if (d.matches.length) take('pl', d); else delete LG.pl; } };
+  const r = await Promise.allSettled(only.map((lg) => get[lg]()));
+  S.offline = r.some((x) => x.status === 'rejected') || !navigator.onLine;
   if (!S.loaded) { app.innerHTML = note('Could not load the scores', 'Check your connection and try again.', '<button class="btn" data-retry>Try again</button>'); return; }
   if (location.pathname !== '/alerts' || !$('#alerts')) await render(); // never wipe a half-filled form
 }
-async function refresh() {
+/** ids: the matches that changed, so only their league is fetched again. */
+async function refresh(ids) {
+  const only = Array.isArray(ids) && ids.length ? ['mw', 'pl'].filter((lg) => ids.some((x) => isPl(x) === (lg === 'pl'))) : undefined;
   const before = Object.fromEntries(S.matches.map((m) => [m.id, `${m.hs}-${m.as}`]));
-  await load();
+  await load(only);
   S.matches.filter((m) => m.started && before[m.id] && before[m.id] !== `${m.hs}-${m.as}`).forEach((m) => document.querySelectorAll(`[data-m="${m.id}"]`).forEach((el) => el.classList.add('scored')));
 }
 let es, last = 0;
 function connect() {
   es?.close(); es = new EventSource('/api/live');
-  es.addEventListener('matches', () => { last = Date.now(); setTimeout(refresh, Math.random() * 1500); }); // spread the load
+  es.addEventListener('matches', (e) => { last = Date.now(); const ids = JSON.parse(e.data); setTimeout(() => refresh(ids), Math.random() * 1500); }); // spread the load
 }
 // Hidden pages cost no data; coming back catches up at once
 document.addEventListener('visibilitychange', () => { if (document.hidden) es?.close(); else if (stale && !document.querySelector('form:focus-within, dialog[open]')) location.reload(); else { connect(); refresh(); } });
-addEventListener('online', refresh); addEventListener('offline', () => { S.offline = true; render(); });
+addEventListener('online', () => refresh()); addEventListener('offline', () => { S.offline = true; render(); });
 setInterval(() => {
   if (document.hidden) return;
   if (es?.readyState !== 1 && Date.now() - last > 60000) { last = Date.now(); if (es?.readyState === 2) connect(); refresh(); }

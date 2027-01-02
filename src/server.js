@@ -8,6 +8,7 @@ const D = require('./data');
 const C = require('./centre');
 const PL = require('./player');
 const push = require('./push');
+const EPL = require('./pl');
 const watcher = require('./watcher');
 
 const APP_URL = (process.env.APP_URL || 'https://score.maravvi.com').replace(/\/$/, '');
@@ -16,7 +17,8 @@ const VERSION = (process.env.RAILWAY_GIT_COMMIT_SHA || String(Date.now())).slice
 const PUB = path.join(__dirname, '..', 'public');
 const page = fs.readFileSync(path.join(PUB, 'index.html'), 'utf8').replaceAll('{{V}}', VERSION).replaceAll('{{FANTASY}}', FANTASY_URL);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const DEFAULT = { title: 'Maravvi Score — live Malawi football scores', desc: 'Live scores, fixtures, the league table and goal alerts for the FDH Bank Premiership.' };
+const DEFAULT = EPL.on() ? { title: 'Maravvi Score — live Malawi and Premier League scores', desc: 'Live scores, fixtures, tables and goal alerts for the FDH Bank Premiership and the English Premier League.' }
+  : { title: 'Maravvi Score — live Malawi football scores', desc: 'Live scores, fixtures, the league table and goal alerts for the FDH Bank Premiership.' };
 
 const app = express();
 app.disable('x-powered-by');
@@ -53,10 +55,12 @@ app.get('/.well-known/assetlinks.json', (req, res) => res.json([{
 app.get('/healthz', wrap(async (req, res) => { await query('SELECT 1'); res.json({ ok: true }); }));
 app.get('/api/home', wrap(async (req, res) => json(res, await shared('home', 3000, D.home))));
 app.get('/api/stats', wrap(async (req, res) => json(res, await shared('stats', 15000, D.stats))));
+app.get('/api/pl/home', wrap(async (req, res) => json(res, await shared('plhome', 3000, EPL.home))));
+app.get('/api/pl/stats', wrap(async (req, res) => json(res, await shared('plstats', 15000, EPL.stats))));
 app.get('/api/players', wrap(async (req, res) => json(res, await shared('players', 60000, PL.everyone))));
 app.get('/api/fantasy', wrap(async (req, res) => json(res, await shared('fantasy', 30000, D.fantasy))));
 app.get('/api/match/:id', wrap(async (req, res) => json(res, await shared(`m${id(req.params.id)}`, 3000, () => C.centre(id(req.params.id))))));
-app.get('/api/squad/:id', wrap(async (req, res) => json(res, await shared(`s${id(req.params.id)}`, 30000, () => D.squad(id(req.params.id))))));
+app.get('/api/squad/:id', wrap(async (req, res) => json(res, await shared(`s${id(req.params.id)}`, 30000, () => (EPL.isPl(id(req.params.id)) ? EPL : D).squad(id(req.params.id))))));
 app.get('/api/player/:id', wrap(async (req, res) => json(res, await shared(`p${id(req.params.id)}`, 15000, () => PL.profile(id(req.params.id))))));
 
 /* Player of the match: a random id in a cookie allows one vote per browser */
@@ -94,8 +98,9 @@ function html(res, meta = DEFAULT, status = 200) {
     .replaceAll('{{TITLE}}', () => esc(meta.title)).replaceAll('{{DESC}}', () => esc(meta.desc))
     .replaceAll('{{URL}}', () => esc(APP_URL + (meta.path || '/'))).replaceAll('{{IMG}}', `${APP_URL}/img/og.png`));
 }
+const homeOf = (n) => (EPL.isPl(n) ? shared('plhome', 3000, EPL.home) : shared('home', 3000, D.home));
 app.get('/match/:id', wrap(async (req, res) => {
-  const h = await shared('home', 3000, D.home);
+  const h = await homeOf(id(req.params.id));
   const m = h.matches.find((x) => x.id === id(req.params.id));
   if (!m) return html(res, DEFAULT, 404);
   const n = (c) => (h.clubs.find((x) => x.id === c) || {}).name;
@@ -111,7 +116,7 @@ app.get('/player/:id', wrap(async (req, res) => {
   html(res, p && { path: `/player/${p.id}`, title: `${p.name}${c ? ` — ${c.name}` : ''}`, desc: 'Ratings, matches, career and Fantasy figures on Maravvi Score.' }, p ? 200 : 404);
 }));
 app.get('/club/:id', wrap(async (req, res) => {
-  const c = (await shared('home', 3000, D.home)).clubs.find((x) => x.id === id(req.params.id));
+  const c = (await homeOf(id(req.params.id))).clubs.find((x) => x.id === id(req.params.id));
   html(res, c && { path: `/club/${c.id}`, title: `${c.name} — scores, fixtures and squad`, desc: `Follow ${c.name} live on Maravvi Score.` }, c ? 200 : 404);
 }));
 app.get('/privacy', (req, res) => res.set('Cache-Control', 'no-cache').sendFile(path.join(PUB, 'privacy.html')));
@@ -131,5 +136,6 @@ app.use((err, req, res, next) => {
 const PORT = process.env.PORT || 3000;
 migrate().then(push.init).then(() => app.listen(PORT, () => {
   console.log(`Maravvi Score running on port ${PORT}`);
+  EPL.start();
   watcher.start(() => cache.clear()); // open pages reload at once and must not get the old score
 })).catch((e) => { console.error('Could not start:', e.message); process.exit(1); });

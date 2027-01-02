@@ -3,6 +3,7 @@ const { pool, query } = require('./db');
 const D = require('./data');
 const { diff } = require('./alerts');
 const push = require('./push');
+const EPL = require('./pl');
 
 const EVERY = Number(process.env.WATCH_SECONDS || 10) * 1000;
 const clients = new Set();
@@ -23,12 +24,13 @@ async function check() {
   // Every match, not only today's: a simulated gameweek finishes before its dates
   const list = await D.matches();
   const seen = new Map(list.map((m) => [m.id, JSON.stringify([m.hs, m.as, m.status, m.started, m.finished, m.elapsed, m.kickoff, m.synced_at, m.lineups])]));
+  const pl = await EPL.matches(); pl.forEach((m) => seen.set(m.id, EPL.mark(m)));
   if (lastSeen) {
-    const changed = list.filter((m) => lastSeen.get(m.id) !== seen.get(m.id)).map((m) => m.id);
+    const changed = [...list, ...pl].filter((m) => lastSeen.get(m.id) !== seen.get(m.id)).map((m) => m.id);
     if (changed.length || lastSeen.size !== seen.size) { changedHook(); emit('matches', changed.slice(0, 50)); }
   }
   lastSeen = seen;
-  await alerts(await D.recent(), await D.simulated());
+  await alerts([...await D.recent(), ...await EPL.recent()], await D.simulated());
   await require('./store').catchUp(); // ratings of newly finished matches, for market values
 }
 
@@ -39,11 +41,11 @@ async function alerts(list, sim) {
   try {
     await c.query('BEGIN');
     if (!(await c.query('SELECT pg_try_advisory_xact_lock(7302027) AS ok')).rows[0].ok) { await c.query('ROLLBACK'); return; }
-    const clubs = Object.fromEntries((await D.clubs()).map((x) => [x.id, x]));
+    const clubs = Object.fromEntries([...await D.clubs(), ...await EPL.clubs()].map((x) => [x.id, x]));
     const prev = Object.fromEntries((await c.query('SELECT fixture_id, state FROM score.match_state WHERE fixture_id = ANY($1)', [list.map((m) => m.id)])).rows.map((r) => [r.fixture_id, r.state]));
     for (const m of list) {
       const r = diff(prev[m.id], m, clubs[m.home], clubs[m.away]);
-      r.alerts.forEach((a) => out.push([sim ? { ...a, title: `${a.title} (simulated)` } : a, m]));
+      r.alerts.forEach((a) => out.push([sim && !EPL.isPl(m.id) ? { ...a, title: `${a.title} (simulated)` } : a, m]));
       await c.query('INSERT INTO score.match_state VALUES ($1,$2) ON CONFLICT (fixture_id) DO UPDATE SET state=EXCLUDED.state WHERE score.match_state.state <> EXCLUDED.state', [m.id, JSON.stringify(r.state)]);
     }
     await c.query('COMMIT');
@@ -59,6 +61,6 @@ function start(onChange) {
   };
   loop();
   setInterval(() => clients.forEach((c) => c.write(': hi\n\n')), 25000);
-  setInterval(() => query("DELETE FROM score.match_state s WHERE NOT EXISTS (SELECT 1 FROM public.fixtures f WHERE f.id = s.fixture_id AND f.kickoff > NOW() - INTERVAL '7 days')").catch(() => {}), 24 * 3600e3);
+  setInterval(() => query("DELETE FROM score.match_state s WHERE NOT EXISTS (SELECT 1 FROM public.fixtures f WHERE f.id = s.fixture_id AND f.kickoff > NOW() - INTERVAL '7 days') AND NOT EXISTS (SELECT 1 FROM score.pl_matches f WHERE f.id = s.fixture_id AND (f.data->>'kickoff')::timestamptz > NOW() - INTERVAL '7 days')").catch(() => {}), 24 * 3600e3);
 }
 module.exports = { start, stream, check };

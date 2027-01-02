@@ -30,6 +30,17 @@ Both apps use **one database**. Fantasy fetches results from API-Football and sa
 How fast scores arrive depends on Fantasy's feed: every 5 minutes on the free API-Football plan, every minute on a paid one (`FEED_DAILY_LIMIT` in Fantasy).
 On iPhone, alerts need the app added to the Home Screen first.
 
+## English Premier League
+
+Set `FOOTBALL_DATA_KEY` (football-data.org) or `API_FOOTBALL_KEY` (a paid api-football.com plan) and a league switch appears on the
+Matches, Table, Stats and Clubs pages. Score fetches this league itself into `score.pl_matches` and `score.pl_clubs`; Fantasy is not involved.
+
+- The whole schedule is read every 3 hours, and matches in play every minute (every 30 seconds with API-Football).
+- football-data.org's free plan sends scores late, and has no scorers, cards or line-ups on match pages. Goal alerts are late too.
+- Ids start at 1,000,000,000, so they never meet Fantasy's. Changing service gives clubs new ids, and people must star them again.
+- "Every match" alerts stay Malawi only; the Premier League has its own box.
+- To try it without a key: `node scripts/pl-demo-feed.js`, a made-up season.
+
 ## Deploy on Railway
 
 1. In the project that holds Maravvi Fantasy: **New → GitHub Repo → maravvi-score**.
@@ -53,6 +64,7 @@ FANTASY_DIR=../maravvi-fantansy npm run demo   # made-up results with live goals
 src/server.js    pages, API, link previews
 src/data.js      reads matches, clubs, players and stats
 src/watcher.js   spots changes, updates open pages, sends alerts
+src/pl.js        Premier League: fetches, saves and reads it (plfeed.js talks to the data services)
 src/centre.js    match page data and voting
 src/sim.js       story for simulated matches, built around the saved result
 src/ratings.js   Maravvi rating

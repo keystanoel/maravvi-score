@@ -1,5 +1,6 @@
 const webpush = require('web-push');
 const { query } = require('./db');
+const { isPl } = require('./plfeed');
 
 const KINDS = ['goal', 'start', 'end', 'red'];
 let publicKey = null;
@@ -23,13 +24,13 @@ function validSub(s) {
   } catch { return false; }
 }
 
-async function save({ sub, clubs, all, kinds }) {
+async function save({ sub, clubs, all, allPl, kinds }) {
   const ids = [...new Set((Array.isArray(clubs) ? clubs : []).map(Number).filter((n) => Number.isInteger(n) && n > 0 && n < 2 ** 31))].slice(0, 40);
   const ks = KINDS.filter((k) => (Array.isArray(kinds) ? kinds : KINDS).includes(k));
   const clean = { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } };
-  const r = await query(`INSERT INTO score.subscriptions (endpoint, sub, clubs, all_clubs, kinds) VALUES ($1,$2,$3,$4,$5)
-    ON CONFLICT (endpoint) DO UPDATE SET sub=EXCLUDED.sub, clubs=EXCLUDED.clubs, all_clubs=EXCLUDED.all_clubs, kinds=EXCLUDED.kinds, updated_at=NOW()
-    RETURNING (xmax = 0) AS created`, [sub.endpoint, JSON.stringify(clean), ids, !!all, ks]);
+  const r = await query(`INSERT INTO score.subscriptions (endpoint, sub, clubs, all_clubs, kinds, all_pl) VALUES ($1,$2,$3,$4,$5,$6)
+    ON CONFLICT (endpoint) DO UPDATE SET sub=EXCLUDED.sub, clubs=EXCLUDED.clubs, all_clubs=EXCLUDED.all_clubs, kinds=EXCLUDED.kinds, all_pl=EXCLUDED.all_pl, updated_at=NOW()
+    RETURNING (xmax = 0) AS created`, [sub.endpoint, JSON.stringify(clean), ids, !!all, ks, !!allPl]);
   return { created: r.rows[0].created, sub: clean };
 }
 const remove = (endpoint) => query('DELETE FROM score.subscriptions WHERE endpoint = $1', [String(endpoint)]);
@@ -45,7 +46,7 @@ async function send(sub, payload, ttl = 1800) {
 
 /** Send one alert to everyone following either club. */
 async function broadcast(alert, m) {
-  const { rows } = await query('SELECT sub FROM score.subscriptions WHERE $1 = ANY(kinds) AND (all_clubs OR clubs && $2::int[])', [alert.kind, [m.home, m.away]]);
+  const { rows } = await query('SELECT sub FROM score.subscriptions WHERE $1 = ANY(kinds) AND (CASE WHEN $3 THEN all_pl ELSE all_clubs END OR clubs && $2::int[])', [alert.kind, [m.home, m.away], isPl(m.id)]);
   const payload = { title: alert.title, body: alert.body, url: `/match/${m.id}`, tag: `m${m.id}-${alert.kind}-${m.hs ?? 0}-${m.as ?? 0}` };
   let sent = 0;
   for (let i = 0; i < rows.length; i += 50) sent += (await Promise.all(rows.slice(i, i + 50).map((r) => send(r.sub, payload)))).filter(Boolean).length;

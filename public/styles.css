@@ -48,6 +48,7 @@ main.wrap { padding-top: 20px; padding-bottom: 40px; flex: 1; }
 .note { padding: 28px 16px; text-align: center; color: var(--soft); max-width: 46ch; margin: 0 auto; }
 .note b { display: block; font: 700 1.35rem/1.2 var(--cond); color: var(--ink); margin-bottom: 4px; }
 .sim { background: var(--tint); border: 1px solid var(--amber); border-radius: 10px; padding: 9px 13px; margin: 0 0 16px; font-size: .875rem; }
+.late { margin: 0 0 12px; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 12px; border-radius: 10px; text-align: center; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-weight: 650; text-decoration: none; cursor: pointer; }
 .btn.main { background: var(--amber); border-color: var(--amber); color: #2b1c00; } .btn:disabled { opacity: .55; cursor: default; }
 
@@ -103,6 +104,7 @@ tr.live td { background: var(--tint); } tr.mine td:first-child { box-shadow: ins
 @media (max-width: 560px) { .wide { display: none; } }
 
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; } .chips button { min-height: 40px; padding: 0 14px; border-radius: 99px; border: 1px solid var(--line); background: var(--card); font-weight: 600; font-size: .9rem; cursor: pointer; }
+.lgs button { display: inline-flex; align-items: center; gap: 7px; } .ln { background: var(--amber); color: #2b1c00; border-radius: 99px; padding: 1px 8px; font-size: .78rem; }
 .chips button[aria-pressed=true] { background: var(--teal); border-color: var(--teal); color: #fff; }
 .star { background: none; border: 0; width: 44px; height: 44px; cursor: pointer; color: var(--soft); display: grid; place-items: center; flex: 0 0 auto; } .star svg { fill: none; stroke: currentColor; stroke-width: 1.8; width: 24px; } .star[aria-pressed=true] { color: var(--amber); } .star[aria-pressed=true] svg { fill: currentColor; }
 .clubrow { display: flex; align-items: center; border-top: 1px solid var(--line); padding-right: 6px; } .clubrow:first-child { border: 0; } .clubrow a { flex: 1; display: flex; align-items: center; gap: 10px; padding: 10px 14px; color: inherit; text-decoration: none; font-weight: 600; } .clubrow a:hover { text-decoration: underline; }

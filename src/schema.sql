@@ -32,3 +32,19 @@ CREATE TABLE IF NOT EXISTS score.ratings (
   PRIMARY KEY (fixture_id, player_id)
 );
 CREATE INDEX IF NOT EXISTS ratings_player ON score.ratings (player_id, kickoff);
+-- English Premier League, fetched by pl.js. Ids start at 1,000,000,000 and belong to the service they came from.
+CREATE TABLE IF NOT EXISTS score.pl_clubs (
+  id INT NOT NULL, source TEXT NOT NULL, season INT NOT NULL, name TEXT NOT NULL, short TEXT NOT NULL, color TEXT, color2 TEXT, logo TEXT,
+  PRIMARY KEY (id, source)
+);
+CREATE TABLE IF NOT EXISTS score.pl_matches (
+  id INT NOT NULL, source TEXT NOT NULL, season INT NOT NULL,
+  data    JSONB NOT NULL,   -- teams, kick-off, score, status
+  page    JSONB,            -- events, line-ups and statistics
+  people  JSONB,            -- each player's figures, for the season's lists
+  page_at TIMESTAMPTZ,
+  changed TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (id, source)
+);
+-- "Every match" means the Malawi league; the Premier League has its own choice
+ALTER TABLE score.subscriptions ADD COLUMN IF NOT EXISTS all_pl BOOLEAN NOT NULL DEFAULT FALSE;
