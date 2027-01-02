@@ -114,7 +114,7 @@ fun MatchesPage() {
         if (h.matches.isEmpty()) { item { Note("No matches yet", "The schedule appears here as soon as it is ready.") }; return@DataPage }
         val days = h.matches.groupBy { it.day }.toSortedMap(); val keys = days.keys.toList(); val now = today()
         val pick = picked?.let { LocalDate.parse(it) }?.takeIf { it in days } ?: now.takeIf { it in days } ?: keys.firstOrNull { it > now } ?: keys.last()
-        item(key = "days") { Days(keys, pick, now) { picked = it.toString() } }
+        item(key = "days-${h.league}") { Days(keys, pick, now) { picked = it.toString() } }
         val list = days[pick]!!.sortedByDescending { it.live }
         val live = h.matches.filter { it.live && it.day != pick }
         val (fav, rest) = list.partition { it.home in Mine.clubs || it.away in Mine.clubs }
