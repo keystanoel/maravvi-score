@@ -43,14 +43,23 @@ function shared(key, ms, fn) {
 }
 const json = (res, data) => (data ? res.set('Cache-Control', 'no-cache').json(data) : res.status(404).json({ error: 'Not found.' }));
 
-// Tells Android that the com.maravvi.score app belongs to this site, so it opens full screen and shared links open in it.
+// Tells Android that Maravvi App belongs to this site, so shared links open in it. It comes in two installs with the same content:
+// com.maravvi.score updates the old Score app, and com.maravvi.fantasy updates the old Fantasy app.
 // Google Play signs the app again with its own key: add that key's SHA-256 fingerprint in ANDROID_CERT_SHA256 (comma-separated).
-const ANDROID_CERTS = ['63:E1:E5:AC:14:EF:8E:D6:A0:37:88:A9:B4:8C:60:71:19:7F:94:47:2A:CF:C7:01:7E:7A:FE:B6:17:85:5A:A1',
-  ...(process.env.ANDROID_CERT_SHA256 || '').split(',').map((x) => x.trim().toUpperCase()).filter((x) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(x))];
-app.get('/.well-known/assetlinks.json', (req, res) => res.json([{
+const KEYS = { 'com.maravvi.score': '63:E1:E5:AC:14:EF:8E:D6:A0:37:88:A9:B4:8C:60:71:19:7F:94:47:2A:CF:C7:01:7E:7A:FE:B6:17:85:5A:A1',
+  'com.maravvi.fantasy': '3C:AE:C4:37:73:6D:46:CB:40:BC:74:5B:B9:DD:4A:86:D7:CA:A3:23:BE:A9:09:96:C3:EB:88:C2:5F:B5:6A:63' };
+const PLAY_CERTS = (process.env.ANDROID_CERT_SHA256 || '').split(',').map((x) => x.trim().toUpperCase()).filter((x) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(x));
+app.get('/.well-known/assetlinks.json', (req, res) => res.json(Object.entries(KEYS).map(([name, cert]) => ({
   relation: ['delegate_permission/common.handle_all_urls'],
-  target: { namespace: 'android_app', package_name: 'com.maravvi.score', sha256_cert_fingerprints: ANDROID_CERTS },
-}]));
+  target: { namespace: 'android_app', package_name: name, sha256_cert_fingerprints: [cert, ...PLAY_CERTS] },
+}))));
+
+// Maravvi App replaced the separate Score app. Score apps before 3.0.0 send no X-App and cannot ask for updates, so they are told
+// on match pages, under Media, and by one notification if their alerts are on.
+const oldApp = (req) => /^okhttp\//.test(req.get('User-Agent') || '') && !req.get('X-App');
+const APK = `${FANTASY_URL}/download/maravvi-score.apk`;
+const appNews = () => ({ id: 2000000000, title: 'Maravvi Score is now Maravvi App, with Fantasy inside. Tap to update.', image: `${APP_URL}/img/og.png`, video: APK, category: 'news', at: new Date() });
+app.get('/app', (req, res) => res.redirect(302, APK));
 
 app.get('/healthz', wrap(async (req, res) => { await query('SELECT 1'); res.json({ ok: true }); }));
 app.get('/api/home', wrap(async (req, res) => json(res, await shared('home', 3000, D.home))));
@@ -59,7 +68,10 @@ app.get('/api/pl/home', wrap(async (req, res) => json(res, await shared('plhome'
 app.get('/api/pl/stats', wrap(async (req, res) => json(res, await shared('plstats', 15000, EPL.stats))));
 app.get('/api/players', wrap(async (req, res) => json(res, await shared('players', 60000, PL.everyone))));
 app.get('/api/fantasy', wrap(async (req, res) => json(res, await shared('fantasy', 30000, D.fantasy))));
-app.get('/api/match/:id', wrap(async (req, res) => json(res, await shared(`m${id(req.params.id)}`, 3000, () => C.centre(id(req.params.id))))));
+app.get('/api/match/:id', wrap(async (req, res) => {
+  const d = await shared(`m${id(req.params.id)}`, 3000, () => C.centre(id(req.params.id)));
+  json(res, d && oldApp(req) ? { ...d, media: [appNews(), ...d.media] } : d);
+}));
 app.get('/api/squad/:id', wrap(async (req, res) => json(res, await shared(`s${id(req.params.id)}`, 30000, () => (EPL.isPl(id(req.params.id)) ? EPL : D).squad(id(req.params.id))))));
 app.get('/api/player/:id', wrap(async (req, res) => json(res, await shared(`p${id(req.params.id)}`, 15000, () => PL.profile(id(req.params.id))))));
 
@@ -80,6 +92,7 @@ app.post('/api/alerts', limit, wrap(async (req, res) => {
   if (!push.validSub(b.sub)) return res.status(400).json({ error: 'This browser’s alert address was not recognised.' });
   const { created, sub } = await push.save(b);
   if (created) push.send(sub, { title: 'Alerts are on', body: 'You will hear from us when your clubs play.', url: '/alerts', tag: 'welcome' });
+  if (oldApp(req) && await push.tellOnce(sub.endpoint)) push.send(sub, { title: 'Maravvi Score is now Maravvi App', body: `Scores and Fantasy in one app. Get the update at ${APP_URL.replace('https://', '')}/app`, url: '/', tag: 'new-app' }, 86400);
   res.json({ ok: true });
 }));
 app.post('/api/alerts/off', limit, wrap(async (req, res) => { await push.remove((req.body || {}).endpoint); res.json({ ok: true }); }));

@@ -48,3 +48,5 @@ CREATE TABLE IF NOT EXISTS score.pl_matches (
 );
 -- "Every match" means the Malawi league; the Premier League has its own choice
 ALTER TABLE score.subscriptions ADD COLUMN IF NOT EXISTS all_pl BOOLEAN NOT NULL DEFAULT FALSE;
+-- Told once that the Score app became Maravvi App
+ALTER TABLE score.subscriptions ADD COLUMN IF NOT EXISTS told_app BOOLEAN NOT NULL DEFAULT FALSE;

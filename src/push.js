@@ -33,6 +33,8 @@ async function save({ sub, clubs, all, allPl, kinds }) {
     RETURNING (xmax = 0) AS created`, [sub.endpoint, JSON.stringify(clean), ids, !!all, ks, !!allPl]);
   return { created: r.rows[0].created, sub: clean };
 }
+/** True the first time only: this phone has not been told about Maravvi App yet. */
+const tellOnce = async (endpoint) => (await query('UPDATE score.subscriptions SET told_app = TRUE WHERE endpoint = $1 AND NOT told_app', [endpoint])).rowCount > 0;
 const remove = (endpoint) => query('DELETE FROM score.subscriptions WHERE endpoint = $1', [String(endpoint)]);
 
 async function send(sub, payload, ttl = 1800) {
@@ -52,4 +54,4 @@ async function broadcast(alert, m) {
   for (let i = 0; i < rows.length; i += 50) sent += (await Promise.all(rows.slice(i, i + 50).map((r) => send(r.sub, payload)))).filter(Boolean).length;
   if (rows.length) console.log(`[push] ${alert.title}: ${sent}/${rows.length} sent`);
 }
-module.exports = { init, validSub, save, remove, send, broadcast, key: () => publicKey };
+module.exports = { init, validSub, save, tellOnce, remove, send, broadcast, key: () => publicKey };
