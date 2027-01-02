@@ -136,6 +136,20 @@ app.get('/club/:id', wrap(async (req, res) => {
   const c = (await homeOf(id(req.params.id))).clubs.find((x) => x.id === id(req.params.id));
   html(res, c && { path: `/club/${c.id}`, title: `${c.name} — scores, fixtures and squad`, desc: `Follow ${c.name} live on Maravvi Score.` }, c ? 200 : 404);
 }));
+// Club logos for shared pictures: a browser may only copy a picture into another one when it comes from this site
+const crests = new Map();
+app.get('/crest/:file', wrap(async (req, res) => {
+  const f = req.params.file;
+  if (!/^[\w-]{1,40}\.(png|svg)$/.test(f)) return res.status(404).end();
+  if (!crests.has(f)) {
+    const r = await fetch(`https://crests.football-data.org/${f}`, { signal: AbortSignal.timeout(8000), redirect: 'error' }).catch(() => null);
+    const body = r?.ok && /^image\//.test(r.headers.get('content-type') || '') ? Buffer.from(await r.arrayBuffer()) : null;
+    if (!body || body.length > 1e6) return res.status(404).end();
+    if (crests.size >= 200) crests.clear();
+    crests.set(f, body);
+  }
+  res.set({ 'Cache-Control': 'public, max-age=604800', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" }).type(f.endsWith('svg') ? 'image/svg+xml' : 'image/png').send(crests.get(f));
+}));
 for (const page of ['privacy', 'about']) app.get(`/${page}`, (req, res) => res.set('Cache-Control', 'no-cache').sendFile(path.join(PUB, `${page}.html`)));
 app.get('/index.html', (req, res) => res.redirect('/'));
 app.use(express.static(PUB, { index: false, setHeaders: (res, f) => {

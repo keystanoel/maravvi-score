@@ -1,6 +1,6 @@
 // Player profile: Details, Matches, Career, Season, Media and Fantasy.
 export default function setup(ctx) {
-  const { S, esc, shirt, club, api, fmt, note, render, color, fantasy } = ctx;
+  const { S, esc, shirt, club, api, fmt, note, render, color, fantasy, shareBtn } = ctx;
   const TABS = [['details', 'Details'], ['matches', 'Matches'], ['career', 'Career'], ['season', 'Season'], ['media', 'Media'], ['fantasy', 'Fantasy']];
   const POS = { GK: 'Goalkeeper', DEF: 'Defender', MID: 'Midfielder', FWD: 'Forward' };
   const FLAG = { Malawi: '🇲🇼', Zambia: '🇿🇲', Zimbabwe: '🇿🇼', Mozambique: '🇲🇿', Tanzania: '🇹🇿', 'South Africa': '🇿🇦', Nigeria: '🇳🇬', 'DR Congo': '🇨🇩', Burundi: '🇧🇮' };
@@ -113,6 +113,16 @@ export default function setup(ctx) {
       <p class="soft sm">Form is his average points over the last three gameweeks. Selected by: share of Fantasy teams with him in their squad (${f.picked}).</p>`;
   }
 
+  /* ---------- Pictures to share ---------- */
+  const hero = (p, c, d) => `<section class="phero" style="--kit:${color(c.color)}"><div class="pshirt">${shirt({ ...c, logo: null })}${d ? `<span>${d.number}</span>` : ''}</div><div class="pt"><h1>${esc(p.name)}</h1><a href="/club/${c.id}">${esc(c.name)}</a><span> · ${POS[p.pos]}${d ? ` · ${FLAG[d.nationality] || ''} ${age(d.dob)} yrs` : ''}</span></div>${cur.totals.avg != null ? `<div class="pr">${badge(cur.totals.avg, true)}<span>Season<br>rating</span></div>` : ''}</section>`;
+  function pics() {
+    const p = cur.player, c = club(p.club), t = cur.totals, n = (k, v) => `<div><b>${v}</b>${k}</div>`, last = cur.matches.length ? matches() : '';
+    return { title: p.name, link: `/player/${p.id}`, items: [
+      { sub: 'This season', html: `<div>${hero(p, c, cur.details)}<div class="card nums">${n('Matches', t.apps)}${n('Goals', t.goals)}${n('Assists', t.assists)}${n('Minutes', t.minutes)}</div></div>` },
+      last && { sub: 'Latest matches', html: last.slice(0, last.lastIndexOf('<p class="soft sm">')), rows: '.pm', first: true },
+      cur.attributes && { sub: 'Attributes, this season', html: `<div class="card pad">${radar(cur.attributes)}</div>` }].filter(Boolean) };
+  }
+
   /* ---------- Page ---------- */
   const BODY = { details, matches, career, season, media, fantasy: fantasyTab };
   async function page([id], q) {
@@ -121,7 +131,7 @@ export default function setup(ctx) {
     keep = false;
     const tab = BODY[q.get('tab')] ? q.get('tab') : 'details', p = cur.player, c = club(p.club), d = cur.details;
     if (tab === 'details' && !everyone && cur.attributes) everyone = await api('/players').catch(() => []);
-    return `<section class="phero" style="--kit:${color(c.color)}"><div class="pshirt">${shirt({ ...c, logo: null })}${d ? `<span>${d.number}</span>` : ''}</div><div class="pt"><h1>${esc(p.name)}</h1><a href="/club/${c.id}">${esc(c.name)}</a><span> · ${POS[p.pos]}${d ? ` · ${FLAG[d.nationality] || ''} ${age(d.dob)} yrs` : ''}</span></div>${cur.totals.avg != null ? `<div class="pr">${badge(cur.totals.avg, true)}<span>Season<br>rating</span></div>` : ''}</section>
+    return `${hero(p, c, d)}<div class="share-row">${shareBtn('player', 'Share player')}</div>
       <nav class="tabs" aria-label="Player sections">${TABS.map(([k, n]) => `<button data-ptab="${k}" ${k === tab ? 'aria-current="page"' : ''}>${n}</button>`).join('')}</nav>${BODY[tab]()}`;
   }
   function after() { const b = document.querySelector('[data-ptab][aria-current]'); if (b) b.parentElement.scrollLeft = b.offsetLeft - b.parentElement.offsetLeft - b.parentElement.clientWidth / 2 + b.offsetWidth / 2; }
@@ -136,5 +146,5 @@ export default function setup(ctx) {
     other = e.target.value ? await api(`/player/${Number(e.target.value)}`).catch(() => null) : null;
     re('#cmpp');
   });
-  return { page, after };
+  return { page, after, pics };
 }
