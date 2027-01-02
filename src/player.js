@@ -82,7 +82,7 @@ async function profile(id) {
     details = { nationality: b.nationality, dob: b.dob, height: b.height, foot: b.foot, number: B.numbers(squad)[p.id], value: trail.length ? trail.at(-1).value : b.baseValue,
       startValue: b.baseValue, valueTrail: trail, transfers: b.transfers, career: b.career };
   }
-  const career = [{ season, club: clubs[p.club].name, league: 'FDH Bank Premiership', apps: t.apps, goals: t.goals, assists: t.assists, rating: avg, current: true }, ...((details && details.career) || [])];
+  const career = [{ season, club: clubs[p.club].name, league: 'FDH Premiership', apps: t.apps, goals: t.goals, assists: t.assists, rating: avg, current: true }, ...((details && details.career) || [])];
   if (details) delete details.career;
 
   /* Media: articles naming him, and highlights of matches he played in */

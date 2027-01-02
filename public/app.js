@@ -13,7 +13,7 @@ const TZ = 'Africa/Blantyre';
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Two leagues, one set of pages: S holds the league on the screen, LG what the server sent for each.
 // Premier League ids start at a billion, so an id alone says which league it belongs to.
-const LEAGUES = { mw: { name: 'FDH Bank Premiership', chip: 'FDH Premiership League', top: 3, topName: 'CAF qualification' }, pl: { name: 'English Premier League', chip: 'Premier League', top: 4, topName: 'Champions League' } };
+const LEAGUES = { mw: { name: 'FDH Premiership', chip: 'FDH Premiership', top: 3, topName: 'CAF qualification' }, pl: { name: 'English Premier League', chip: 'Premier League', top: 4, topName: 'Champions League' } };
 const LG = {}, isPl = (id) => Number(id) >= 1e9;
 const S = { league: 'mw', clubs: {}, matches: [], table: [], tableHome: [], tableAway: [], simulated: false, loaded: false, offline: false };
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window */ } } };
@@ -234,7 +234,7 @@ async function alertsPage() {
   return `<h1>Goal alerts</h1><p class="soft" style="margin:4px 0 16px">Get a notification when something happens, even with the app closed.</p>
     ${Notification.permission === 'denied' ? note('Notifications are blocked', 'Allow notifications for this site in your browser settings, then reload this page.') : ''}
     <form id="alerts"><div class="head"><h2>Tell me about</h2></div><div class="card">${Object.entries(KIND).map(([k, n]) => `<label class="check"><input type="checkbox" name="kind" value="${k}" ${kinds.includes(k) ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div>
-    <div class="head"><h2>For these clubs</h2></div>${pick('mw', 'all', all, two ? 'Every FDH Premiership League match' : 'Every match')}${two ? pick('pl', 'allPl', allPl, 'Every Premier League match') : ''}
+    <div class="head"><h2>For these clubs</h2></div>${pick('mw', 'all', all, two ? 'Every FDH Premiership match' : 'Every match')}${two ? pick('pl', 'allPl', allPl, 'Every Premier League match') : ''}
     <div class="acts"><button class="btn main" type="submit">${on ? 'Save changes' : 'Turn on alerts'}</button>${on ? '<button class="btn" type="button" id="off">Turn off alerts</button>' : ''}</div></form>`;
 }
 const b64 = (s) => Uint8Array.from(atob((s + '='.repeat((4 - (s.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));

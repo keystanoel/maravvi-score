@@ -1,6 +1,6 @@
 # Maravvi Score
 
-Live scores, fixtures, the league table, player stats and goal alerts for Malawi football (FDH Bank Premiership).
+Live scores, fixtures, the league table, player stats and goal alerts for Malawi football (FDH Premiership).
 Companion to [Maravvi Fantasy](https://fantasy.maravvi.com).
 
 ## How it fits with Maravvi Fantasy
