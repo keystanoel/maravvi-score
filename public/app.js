@@ -118,7 +118,7 @@ const SIDES = [['table', 'All'], ['tableHome', 'Home'], ['tableAway', 'Away']];
 function tablePage(_, q) {
   const by = SIDES.some(([k]) => k === q.get('by')) ? q.get('by') : 'table';
   if (!S.table.length) return `<h1 style="margin-bottom:14px">Table</h1>${leagueBar()}${NONE}`;
-  return `<div class="head"><h1>Table</h1><span class="soft sm">${LEAGUES[S.league].name}</span></div>${leagueBar()}<div class="chips" role="group" aria-label="Matches counted">${SIDES.map(([k, n]) => `<button data-tb="${k}" aria-pressed="${k === by}">${n}</button>`).join('')}</div>${tableHtml(S[by])}${S.table.some((r) => r.live) ? '<p class="soft sm">Highlighted clubs are playing now. Their points count the score as it stands.</p>' : ''}${S.source === 'football-data' ? '<p class="soft sm">Football data provided by the Football-Data.org API</p>' : ''}`;
+  return `<div class="head"><h1>Table</h1><span class="soft sm">${LEAGUES[S.league].name}</span></div>${leagueBar()}<div class="chips" role="group" aria-label="Matches counted">${SIDES.map(([k, n]) => `<button data-tb="${k}" aria-pressed="${k === by}">${n}</button>`).join('')}</div>${tableHtml(S[by])}${S.table.some((r) => r.live) ? '<p class="soft sm">Highlighted clubs are playing now. Their points count the score as it stands.</p>' : ''}`;
 }
 
 // The match page is loaded when first needed, with the same version tag as this file
