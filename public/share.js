@@ -21,6 +21,7 @@
 .share-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--share-line, #8885); background: var(--share-bg, transparent); color: inherit; font: 600 .85rem/1 system-ui, sans-serif; cursor: pointer; }
 .share-btn:hover { background: #8881; } .share-btn:focus-visible { outline: 3px solid var(--load-color, #f5a623); outline-offset: 2px; }
 .share-row { flex-wrap: wrap; gap: 8px; }
+.share-row.in { float: right; margin: -6px -6px 6px 10px; }
 .shot-frame { position: fixed; left: -12000px; top: 0; box-sizing: border-box; font-family: system-ui, sans-serif; }
 .shot-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px; color: #fff; }
 .shot-h span { display: block; font-size: .84rem; line-height: 1.3; opacity: .85; } .shot-h b { display: block; font-size: 1.45rem; line-height: 1.15; margin: 2px 0; }
@@ -153,7 +154,9 @@
         const b = document.createElement('button'); b.type = 'button'; b.className = 'share-btn'; b.innerHTML = `${ICON}<span>Share</span>`;
         b.setAttribute('aria-label', 'Share as a picture and link');
         b.addEventListener('click', () => share(el, t, b));
-        row.append(b); el.before(row);
+        row.append(b);
+        // In a grid, a row of its own would take a card's place: there the button goes in the card's corner
+        if (getComputedStyle(el.parentElement).display === 'grid') { row.classList.add('in'); el.prepend(row); } else el.before(row);
         if ('requestIdleCallback' in window) requestIdleCallback(() => loadLib().catch(() => {})); // ready before the tap
       });
     }
