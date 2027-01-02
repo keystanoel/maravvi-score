@@ -70,7 +70,12 @@ const apiFootball = {
 /* ---------- football-data.org ---------- */
 const fd = (path) => get(`${FD}${path}`, { 'X-Auth-Token': process.env.FOOTBALL_DATA_KEY });
 const FDS = { SCHEDULED: 'NS', TIMED: 'NS', IN_PLAY: 'LIVE', LIVE: 'LIVE', PAUSED: 'HT', EXTRA_TIME: 'ET', PENALTY_SHOOTOUT: 'P', FINISHED: 'FT', AWARDED: 'AWD', POSTPONED: 'PST', SUSPENDED: 'SUSP', CANCELLED: 'CANC' };
-const plain = (n) => String(n || '').replace(/^AFC /, '').replace(/ A?FC$/, '');
+// football-data.org's short names cut these two in an odd place.
+const NAMES = { 'Brighton Hove': 'Brighton', Nottingham: 'Nottingham Forest' };
+const plain = (n) => {
+  const name = String(n || '').replace(/^AFC /, '').replace(/ A?FC$/, '');
+  return NAMES[name] || name;
+};
 function fdMatch(m) {
   const st = FDS[m.status] || 'NS', finished = FINISHED.has(st), started = finished || LIVE.has(st), ft = (m.score && m.score.fullTime) || {};
   return { id: BASE + m.id, gw: m.matchday || 0, home: BASE + m.homeTeam.id, away: BASE + m.awayTeam.id, kickoff: new Date(m.utcDate).toISOString(), venue: m.venue || null,
@@ -94,4 +99,4 @@ const footballData = {
   },
 };
 const provider = () => (process.env.PL_OFF === 'true' ? null : process.env.API_FOOTBALL_KEY ? apiFootball : process.env.FOOTBALL_DATA_KEY ? footballData : null);
-module.exports = { BASE, isPl, seasonOf, provider, FINISHED, LIVE, afMatch, afPage, fdMatch };
+module.exports = { BASE, isPl, seasonOf, plain, provider, FINISHED, LIVE, afMatch, afPage, fdMatch };

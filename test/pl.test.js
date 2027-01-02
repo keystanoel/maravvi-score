@@ -42,3 +42,6 @@ test('open pages reload for a goal, not for each minute', () => {
   const m = { hs: 0, as: 0, status: '1H', started: true, finished: false, elapsed: 30 };
   assert.equal(mark(m), mark({ ...m, elapsed: 31, synced_at: 'x' })); assert.notEqual(mark(m), mark({ ...m, hs: 1 }));
 });
+test('club names read the way people say them', () => {
+  assert.deepEqual(['Brighton Hove', 'Nottingham', 'Arsenal FC', 'AFC Bournemouth', 'Man United'].map(F.plain), ['Brighton', 'Nottingham Forest', 'Arsenal', 'Bournemouth', 'Man United']);
+});
