@@ -1,4 +1,4 @@
-// Goal alerts, plus the last scores when there is no signal.
+// Match alerts, plus the last scores when there is no signal.
 const C = 'score-v6';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));

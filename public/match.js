@@ -87,7 +87,7 @@ export default function setup(ctx) {
   const FLAG = { Malawi: '🇲🇼', Zambia: '🇿🇲', Zimbabwe: '🇿🇼', Mozambique: '🇲🇿', Tanzania: '🇹🇿', 'South Africa': '🇿🇦', Nigeria: '🇳🇬', 'DR Congo': '🇨🇩', Burundi: '🇧🇮' };
   const SHOW = [['rating', 'Ratings'], ['height', 'Height'], ['age', 'Age'], ['nationality', 'Nationality'], ['distance', 'Distance covered'], ['value', 'Market value'], ['fantasy', 'Fantasy']];
   // Premier League players have ratings and match figures only
-  const shows = () => (pl() ? SHOW.slice(0, 1) : SHOW);
+  const shows = () => (pl() ? SHOW.slice(0, 1) : cur.entered ? SHOW.filter(([k]) => k !== 'distance') : SHOW);
   const LIST = [...SHOW, ['minutes', 'Minutes'], ['goals', 'Goals'], ['assists', 'Assists'], ['shots', 'Shots'], ['passes', 'Passes'], ['tackles', 'Tackles'], ['saves', 'Saves'], ['fouls', 'Fouls']];
   const started = () => cur.match.started;
   const val = (p, k) => ({ rating: started() ? p.rating?.total : p.avg, height: p.bio?.height, age: p.bio?.age, nationality: p.bio?.nationality, distance: p.stats?.distance, value: p.bio?.value,
@@ -176,7 +176,7 @@ export default function setup(ctx) {
     return `<section class="board ${isLive(m) ? 'is-live' : ''}" data-m="${m.id}"><h1 class="skip">${esc(h.name)} v ${esc(a.name)}</h1><div class="meta">Gameweek ${m.gw} · ${fmt(m.kickoff, { weekday: 'short', day: 'numeric', month: 'short' })}, ${time(m.kickoff)}${m.venue ? `<br>${esc(m.venue)}` : ''}</div>
       <div class="row"><a href="/club/${h.id}">${shirt(h)}${esc(h.name)}</a><div class="mid">${shown(m) ? tiles(m) : `<span class="ko">${time(m.kickoff)}</span>`}<span class="st">${stateText(m)}</span></div><a href="/club/${a.id}">${shirt(a)}${esc(a.name)}</a></div>
       ${cur.events.some((e) => ['goal', 'pen', 'own'].includes(e.kind)) ? `<div class="sc"><span>${scorers('home')}</span><span aria-hidden="true">⚽</span><span>${scorers('away')}</span></div>` : ''}</section>
-      <div class="acts"><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`${S.simulated ? 'Simulated match: ' : ''}${text}\n${location.origin}/match/${m.id}`)}">Share on WhatsApp</a>${m.finished ? '' : '<a class="btn main" href="/alerts">Get goal alerts</a>'}</div>
+      <div class="acts"><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`${S.simulated ? 'Simulated match: ' : ''}${text}\n${location.origin}/match/${m.id}`)}">Share on WhatsApp</a>${m.finished ? '' : '<a class="btn main" href="/alerts">Get match alerts</a>'}</div>
       <nav class="tabs" aria-label="Match sections">${TABS.map(([k, n]) => `<button data-mtab="${k}" ${k === tab ? 'aria-current="page"' : ''}>${n}</button>`).join('')}</nav>${BODY[tab](m)}`;
   }
   function after() { const b = document.querySelector('.tabs [aria-current]'); if (b) b.parentElement.scrollLeft = b.offsetLeft - b.parentElement.offsetLeft - b.parentElement.clientWidth / 2 + b.offsetWidth / 2; }
@@ -186,7 +186,7 @@ export default function setup(ctx) {
   const FIG = [['distance', 'Distance covered', ' km'], ['shots', 'Shots'], ['onTarget', 'Shots on target'], ['passes', 'Passes'], ['passAcc', 'Pass accuracy', '%'], ['keyPasses', 'Chances created'], ['touches', 'Touches'], ['dribbles', 'Dribbles'], ['tackles', 'Tackles'], ['interceptions', 'Interceptions'], ['clearances', 'Clearances'], ['crosses', 'Crosses'], ['fouled', 'Times fouled'], ['duelsWon', 'Duels won'], ['fouls', 'Fouls'], ['offsides', 'Offsides']];
   const figures = (p) => [['Goals', p.goals], ['Assists', p.assists], ...(p.pos === 'GK' ? [['Saves', p.saves]] : []), ...FIG.filter(([k]) => p.stats?.[k] != null).map(([k, n, u]) => [n, p.stats[k], u])];
   function heat(p) {
-    if (!p.heat) return cur.entered ? '<p class="soft sm">There is no heatmap for this match.</p>' : '<p class="soft sm">The results feed does not supply player positions, so there is no heatmap for this match.</p>';
+    if (!p.heat) return '<p class="soft sm">The results feed does not supply player positions, so there is no heatmap for this match.</p>';
     const gid = `hg${p.id}`;
     return `<svg class="heat" viewBox="0 0 150 100" role="img" aria-label="Where ${esc(p.name)} played, attacking to the right"><defs><radialGradient id="${gid}"><stop offset="0" stop-color="#ffb020" stop-opacity=".62"/><stop offset=".5" stop-color="#ff5a1f" stop-opacity=".26"/><stop offset="1" stop-color="#ff5a1f" stop-opacity="0"/></radialGradient></defs><rect width="150" height="100" rx="3" class="gr"/><path d="M3 3H147V97H3ZM75 3V97M3 27H22V73H3M147 27H128V73H147" class="ln"/><circle cx="75" cy="50" r="12" class="ln"/>${p.heat.map(([x, y, w]) => `<circle cx="${3 + y * 1.44}" cy="${3 + x * 0.94}" r="${Math.round(9 + w * 7)}" fill="url(#${gid})"/>`).join('')}</svg><p class="soft sm">Attacking left to right.</p>`;
   }
@@ -204,7 +204,7 @@ export default function setup(ctx) {
     else {
       const subOn = cur.events.find((e) => e.kind === 'sub' && e.in === p.id), subOff = cur.events.find((e) => e.kind === 'sub' && e.out === p.id), on = p.on ?? subOn?.min ?? 0, off = p.off ?? subOff?.min ?? on + p.minutes, end = Math.max(90, off);
       body = `<h3>Minutes played</h3><div class="mins"><span class="trk"><i style="left:${(on / end) * 100}%;width:${((off - on) / end) * 100}%"></i></span><b>${p.minutes}'</b></div><p class="soft sm">${subOn ? `Came on ${min(subOn)}` : 'Started'}${subOff ? `, went off ${min(subOff)}` : m.finished && !p.red ? ', played to the end' : p.red ? ', sent off' : ''}.</p>
-        ${pl() ? '' : `<h3>Heatmap</h3>${heat(p)}`}
+        ${pl() || (cur.entered && !p.heat) ? '' : `<h3>Heatmap</h3>${heat(p)}`}
         ${p.rating ? `<h3>Rating breakdown</h3><div class="card">${p.rating.parts.map(([n, x], i) => `<div class="rb"><span>${esc(n)}</span><b class="${i && x > 0 ? 'pos' : x < 0 ? 'neg' : ''}">${i && x > 0 ? '+' : ''}${x.toFixed(1)}</b></div>`).join('')}<div class="rb tot"><span>Maravvi rating${p.rating.total === 10 || p.rating.total === 3 ? ' (limits are 3 and 10)' : ''}</span><b>${p.rating.total.toFixed(1)}</b></div></div>` : ''}
         <h3>Match statistics</h3><div class="card nums">${figures(p).map(([n, x, u]) => `<div><b>${x}${u || ''}</b>${n}</div>`).join('')}</div>`;
     }
