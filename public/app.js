@@ -118,7 +118,7 @@ const SIDES = [['table', 'All'], ['tableHome', 'Home'], ['tableAway', 'Away']];
 function tablePage(_, q) {
   const by = SIDES.some(([k]) => k === q.get('by')) ? q.get('by') : 'table';
   if (!S.table.length) return `<h1 style="margin-bottom:14px">Table</h1>${leagueBar()}${NONE}`;
-  return `<div class="head"><h1>Table</h1><span class="soft sm">${LEAGUES[S.league].name}</span></div>${leagueBar()}<div class="chips" role="group" aria-label="Matches counted">${SIDES.map(([k, n]) => `<button data-tb="${k}" aria-pressed="${k === by}">${n}</button>`).join('')}</div>${tableHtml(S[by])}${S.table.some((r) => r.live) ? '<p class="soft sm">Highlighted clubs are playing now. Their points count the score as it stands.</p>' : ''}`;
+  return `<div class="head"><h1>Table</h1><span class="soft sm">${LEAGUES[S.league].name}</span></div>${leagueBar()}<div class="chips" role="group" aria-label="Matches counted">${SIDES.map(([k, n]) => `<button data-tb="${k}" aria-pressed="${k === by}">${n}</button>`).join('')}</div>${tableHtml(S[by])}${S.table.some((r) => r.live) ? '<p class="soft sm">Highlighted clubs are playing now. Their points count the score as it stands.</p>' : ''}${S.source === 'football-data' ? '<p class="soft sm">Football data provided by the Football-Data.org API</p>' : ''}`;
 }
 
 // The match page is loaded when first needed, with the same version tag as this file
@@ -223,7 +223,7 @@ async function render({ moved = false } = {}) {
   catch (e) { console.error(e); html = e.status === 404 ? missing() : note('Could not load this page', 'Check your connection and try again.', '<button class="btn" data-retry>Try again</button>'); }
   if (my !== turn) return; // the person has already moved on
   const strip = $('.days')?.scrollLeft;
-  app.innerHTML = (S.simulated ? '<p class="sim"><b>Simulated season.</b> Fixtures, players and results are made up for testing. They are not real matches.</p>' : '') + (S.late && /^\/($|table|match|club\/)/.test(url.pathname) ? '<p class="late soft sm">Premier League scores come from football-data.org and can arrive late.</p>' : '') + (S.offline ? '<p class="soft sm">No connection. These are the last scores we have.</p>' : '') + html;
+  app.innerHTML = (S.simulated ? '<p class="soft sm mark">Simulated</p>' : '') + (S.offline ? '<p class="soft sm">No connection. These are the last scores we have.</p>' : '') + html;
   const h1 = $('#app h1');
   document.title = `${h1 && url.pathname !== '/' ? h1.textContent : r ? r[2] : 'Not found'} — Maravvi Score`;
   const sel = $('.days [aria-current]');
@@ -266,7 +266,7 @@ document.addEventListener('submit', async (e) => {
 addEventListener('popstate', () => render({ moved: true }));
 
 /* ---------- Data and live updates ---------- */
-function take(lg, d) { LG[lg] = { clubs: Object.fromEntries(d.clubs.map((c) => [c.id, c])), matches: d.matches, table: d.table, tableHome: d.tableHome, tableAway: d.tableAway, simulated: !!d.simulated, late: !!d.late }; }
+function take(lg, d) { LG[lg] = { clubs: Object.fromEntries(d.clubs.map((c) => [c.id, c])), matches: d.matches, table: d.table, tableHome: d.tableHome, tableAway: d.tableAway, simulated: !!d.simulated, source: d.source }; }
 async function load(only = ['mw', 'pl']) {
   const get = { mw: async () => { take('mw', await api('/home')); S.loaded = true; }, pl: async () => { const d = await api('/pl/home'); if (d.matches.length) take('pl', d); else delete LG.pl; } };
   const r = await Promise.allSettled(only.map((lg) => get[lg]()));
