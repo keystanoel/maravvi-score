@@ -17,8 +17,8 @@ const VERSION = (process.env.RAILWAY_GIT_COMMIT_SHA || String(Date.now())).slice
 const PUB = path.join(__dirname, '..', 'public');
 const page = fs.readFileSync(path.join(PUB, 'index.html'), 'utf8').replaceAll('{{V}}', VERSION).replaceAll('{{FANTASY}}', FANTASY_URL);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const DEFAULT = EPL.on() ? { title: 'Maravvi Score — live Malawi and Premier League scores', desc: 'Live scores, fixtures, tables and goal alerts for the FDH Bank Premiership and the English Premier League.' }
-  : { title: 'Maravvi Score — live Malawi football scores', desc: 'Live scores, fixtures, the league table and goal alerts for the FDH Bank Premiership.' };
+const DEFAULT = EPL.on() ? { title: 'Maravvi Score — live FDH Premiership League and Premier League scores', desc: 'Live scores, fixtures, tables and goal alerts for the FDH Bank Premiership and the English Premier League.' }
+  : { title: 'Maravvi Score — live FDH Premiership League scores', desc: 'Live scores, fixtures, the league table and goal alerts for the FDH Bank Premiership.' };
 
 const app = express();
 app.disable('x-powered-by');
