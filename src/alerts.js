@@ -44,4 +44,19 @@ function diff(prev, m, home, away, { patience = 2 } = {}) {
   if (!prev.finished && m.finished) add('end', 'Full time', line);
   return { alerts, state: next };
 }
-module.exports = { diff, snapshot, isGoal, isRed };
+
+/**
+ * A simulated match goes from not started to finished in one step, so it gets one alert that tells it all. Everyone who
+ * asked for full time gets it, and also those who asked only for goals or red cards when there were any.
+ * `events` are the match page's own (centre.js), `name` finds a player by id.
+ */
+function atOnce(m, home, away, events = [], name = () => null) {
+  const goals = events.filter((e) => ['goal', 'pen', 'own'].includes(e.kind)), reds = events.filter((e) => e.kind === 'red');
+  const who = (e) => { const n = name(e.pid) || e.name; return n && `${n} ${minute(e)}${e.kind === 'own' ? ' (og)' : e.kind === 'pen' ? ' (pen)' : ''}`; };
+  const side = (s) => goals.filter((e) => e.side === s).map(who).filter(Boolean).join(', ');
+  const lines = [`${home.name} ${m.hs ?? 0}–${m.as ?? 0} ${away.name}`, ...[[home, side('home')], [away, side('away')]].filter(([, t]) => t).map(([c, t]) => `${c.name}: ${t}`)];
+  if (reds.length) lines.push(`Red card: ${reds.map((e) => who(e) || minute(e)).join(', ')}`);
+  return { kind: 'end', kinds: ['end', ...((m.hs || 0) + (m.as || 0) ? ['goal'] : []), ...(reds.length ? ['red'] : [])], title: 'Full time', body: lines.join('\n') };
+}
+const same = (a, b) => !!a && Object.keys(b).every((k) => a[k] === b[k]);
+module.exports = { atOnce, same, diff, snapshot, isGoal, isRed };

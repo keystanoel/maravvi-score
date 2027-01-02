@@ -50,3 +50,6 @@ CREATE TABLE IF NOT EXISTS score.pl_matches (
 ALTER TABLE score.subscriptions ADD COLUMN IF NOT EXISTS all_pl BOOLEAN NOT NULL DEFAULT FALSE;
 -- Told once that the Score app became Maravvi App
 ALTER TABLE score.subscriptions ADD COLUMN IF NOT EXISTS told_app BOOLEAN NOT NULL DEFAULT FALSE;
+-- Once: states kept before simulated matches were followed may be older than their results, and would send late alerts
+WITH first AS (INSERT INTO score.settings VALUES ('follow_simulated', 'true') ON CONFLICT (key) DO NOTHING RETURNING 1)
+DELETE FROM score.match_state WHERE fixture_id < 1000000000 AND EXISTS (SELECT 1 FROM first);

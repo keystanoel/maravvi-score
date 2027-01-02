@@ -1,7 +1,7 @@
 // Checks the shared database every few seconds, streams changes to open pages and sends alerts.
 const { pool, query } = require('./db');
 const D = require('./data');
-const { diff } = require('./alerts');
+const { diff, atOnce, same } = require('./alerts');
 const push = require('./push');
 const EPL = require('./pl');
 
@@ -30,7 +30,8 @@ async function check() {
     if (changed.length || lastSeen.size !== seen.size) { changedHook(); emit('matches', changed.slice(0, 50)); }
   }
   lastSeen = seen;
-  await alerts([...await D.recent(), ...await EPL.recent()], await D.simulated());
+  const sim = await D.simulated();
+  await alerts([...await D.recent(sim), ...await EPL.recent()], sim);
   await require('./store').catchUp(); // ratings of newly finished matches, for market values
 }
 
@@ -45,12 +46,20 @@ async function alerts(list, sim) {
     const prev = Object.fromEntries((await c.query('SELECT fixture_id, state FROM score.match_state WHERE fixture_id = ANY($1)', [list.map((m) => m.id)])).rows.map((r) => [r.fixture_id, r.state]));
     for (const m of list) {
       const r = diff(prev[m.id], m, clubs[m.home], clubs[m.away]);
-      r.alerts.forEach((a) => out.push([sim && !EPL.isPl(m.id) ? { ...a, title: `${a.title} (simulated)` } : a, m]));
-      await c.query('INSERT INTO score.match_state VALUES ($1,$2) ON CONFLICT (fixture_id) DO UPDATE SET state=EXCLUDED.state WHERE score.match_state.state <> EXCLUDED.state', [m.id, JSON.stringify(r.state)]);
+      const made = sim && !EPL.isPl(m.id), was = prev[m.id];
+      if (made && was && !was.started && m.finished) out.push([null, m, clubs]);
+      else r.alerts.forEach((a) => out.push([made ? { ...a, title: `${a.title} (simulated)` } : a, m]));
+      if (!same(was, r.state)) await c.query('INSERT INTO score.match_state VALUES ($1,$2) ON CONFLICT (fixture_id) DO UPDATE SET state=EXCLUDED.state WHERE score.match_state.state <> EXCLUDED.state', [m.id, JSON.stringify(r.state)]);
     }
     await c.query('COMMIT');
   } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
-  for (const [a, m] of out) await push.broadcast(a, m);
+  for (const [a, m, clubs] of out) await push.broadcast(a || await simulatedResult(m, clubs), m);
+}
+async function simulatedResult(m, clubs) {
+  const page = await require('./centre').centre(m.id, { lite: true }).catch((e) => { console.error('[watch] scorers:', e.message); return null; });
+  const names = Object.fromEntries(((page && page.players) || []).map((p) => [p.id, p.name]));
+  const a = atOnce(m, clubs[m.home], clubs[m.away], page ? page.events : [], (pid) => names[pid]);
+  return { ...a, title: `${a.title} (simulated)` };
 }
 
 function start(onChange) {

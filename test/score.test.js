@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { diff, snapshot } = require('../src/alerts');
+const { diff, snapshot, atOnce, same } = require('../src/alerts');
 const { buildTable } = require('../src/table');
 const H = { name: 'Bullets' }, A = { name: 'Wanderers' };
 const m = (o) => ({ id: 1, hs: null, as: null, started: false, finished: false, status: 'NS', events: [], ...o });
@@ -42,4 +42,13 @@ test('table: points, goal difference, live matches count, abandoned do not', () 
   const t = buildTable(c, [g(1, 2, 2, 0), g(2, 3, 1, 1), g(3, 1, 1, 0, { finished: false, status: '1H' }), g(2, 1, 9, 0, { status: 'ABD' })]);
   assert.deepEqual(t.map((r) => [r.club, r.p, r.pts, r.gd]), [[3, 2, 4, 1], [1, 2, 3, 1], [2, 2, 1, -2]]);
   assert.equal(t[0].live, true);
+});
+test('a simulated match sends one alert with its scorers', () => {
+  const a = atOnce(m({ started: true, finished: true, hs: 2, as: 1 }), H, A, [{ kind: 'goal', side: 'home', pid: 1, min: 12 }, { kind: 'pen', side: 'away', pid: 2, min: 50 }, { kind: 'own', side: 'home', pid: null, min: 80 }, { kind: 'red', side: 'away', pid: 2, min: 85 }], (id) => ({ 1: 'Banda', 2: 'Phiri' })[id]);
+  assert.equal(a.body, "Bullets 2–1 Wanderers\nBullets: Banda 12'\nWanderers: Phiri 50' (pen)\nRed card: Phiri 85'");
+  assert.deepEqual(a.kinds, ['end', 'goal', 'red']);
+  assert.deepEqual(atOnce(m({ started: true, finished: true, hs: 0, as: 0 }), H, A).kinds, ['end']);
+});
+test('a saved state is compared whatever the order of its keys', () => {
+  const s = snapshot(m()); assert.ok(same(Object.fromEntries(Object.entries(s).reverse()), s)); assert.ok(!same({ ...s, hs: 1 }, s)); assert.ok(!same(undefined, s));
 });

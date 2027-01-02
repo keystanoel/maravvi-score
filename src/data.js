@@ -16,9 +16,10 @@ const FROM = 'FROM public.fixtures f JOIN public.gameweeks g ON g.id = f.gamewee
 
 const clubs = async () => (await query('SELECT id, name, short_name AS short, color, color2, logo FROM public.clubs ORDER BY name')).rows;
 const matches = async () => (await query(`SELECT ${COLS} ${FROM} WHERE ${SHOWN} ORDER BY f.kickoff, f.id`)).rows;
-/** Matches around now, with their events: what the watcher follows. */
-const recent = async () => (await query(`SELECT ${COLS}, f.events ${FROM}
-  WHERE ${SHOWN} AND f.kickoff BETWEEN NOW() - INTERVAL '6 hours' AND NOW() + INTERVAL '1 day'`)).rows;
+/** Matches around now, with their events: what the watcher follows. In a simulated season every match, because
+ *  Fantasy finishes a whole gameweek in one step, long before its dates, and then dates it in the past. */
+const recent = async (sim = false) => (await query(`SELECT ${COLS}, f.events ${FROM}
+  WHERE ${SHOWN} AND ($1 OR f.kickoff BETWEEN NOW() - INTERVAL '6 hours' AND NOW() + INTERVAL '1 day')`, [sim])).rows;
 
 async function home() {
   const [c, m, sim] = await Promise.all([clubs(), matches(), simulated()]);

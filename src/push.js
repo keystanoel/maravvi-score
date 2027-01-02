@@ -48,7 +48,7 @@ async function send(sub, payload, ttl = 1800) {
 
 /** Send one alert to everyone following either club. */
 async function broadcast(alert, m) {
-  const { rows } = await query('SELECT sub FROM score.subscriptions WHERE $1 = ANY(kinds) AND (CASE WHEN $3 THEN all_pl ELSE all_clubs END OR clubs && $2::int[])', [alert.kind, [m.home, m.away], isPl(m.id)]);
+  const { rows } = await query('SELECT sub FROM score.subscriptions WHERE kinds && $1::text[] AND (CASE WHEN $3 THEN all_pl ELSE all_clubs END OR clubs && $2::int[])', [alert.kinds || [alert.kind], [m.home, m.away], isPl(m.id)]);
   const payload = { title: alert.title, body: alert.body, url: `/match/${m.id}`, tag: `m${m.id}-${alert.kind}-${m.hs ?? 0}-${m.as ?? 0}` };
   let sent = 0;
   for (let i = 0; i < rows.length; i += 50) sent += (await Promise.all(rows.slice(i, i + 50).map((r) => send(r.sub, payload)))).filter(Boolean).length;
